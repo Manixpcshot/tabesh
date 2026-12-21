@@ -1,0 +1,9 @@
+[package]
+name = "tabesh-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Deliberately dependency-free and platform-neutral: all game knowledge lives here
+# and can be unit-tested on any OS.
+[dependencies]

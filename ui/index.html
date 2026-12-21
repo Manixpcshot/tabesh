@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tabesh — تابش</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <img src="assets/logo.png" alt="" />
+        <div>
+          <h1>TABESH</h1>
+          <p>تابش · لانچر و اورلی بازی</p>
+        </div>
+      </div>
+      <div class="chips">
+        <span class="chip">RAM <b id="ram" dir="ltr">—</b></span>
+        <span class="chip muted" id="version" dir="ltr"></span>
+      </div>
+    </header>
+
+    <main id="games" aria-live="polite">
+      <p class="loading">در حال جستجوی بازی‌ها…</p>
+    </main>
+
+    <footer>
+      برای دیدن اورلی، بازی را روی <b>Borderless</b> یا <b>Windowed</b> بگذارید. Tabesh چیزی داخل
+      بازی تزریق نمی‌کند و باید هنگام بازی باز بماند.
+    </footer>
+
+    <div id="toast" role="status"></div>
+
+    <template id="card">
+      <article class="card">
+        <div class="art">
+          <span class="status"></span>
+          <div class="heading">
+            <h2 dir="ltr"></h2>
+            <p class="source" dir="rtl"></p>
+          </div>
+        </div>
+        <div class="body">
+          <p class="note"></p>
+          <div class="actions">
+            <button class="play" type="button"></button>
+            <label class="switch">
+              <input class="enabled" type="checkbox" />
+              <span class="track"></span>
+              اورلی
+            </label>
+          </div>
+          <details>
+            <summary>تنظیمات اورلی</summary>
+            <div class="settings">
+              <span>جایگاه</span>
+              <div class="corners" dir="ltr">
+                <button type="button" data-corner="top-left" aria-label="بالا چپ"></button>
+                <button type="button" data-corner="top-right" aria-label="بالا راست"></button>
+                <button type="button" data-corner="bottom-left" aria-label="پایین چپ"></button>
+                <button type="button" data-corner="bottom-right" aria-label="پایین راست"></button>
+              </div>
+              <span>شفافیت</span>
+              <input class="opacity" type="range" min="30" max="100" step="5" dir="ltr" />
+              <span>ویجت‌ها</span>
+              <div class="widgets"></div>
+              <button class="preview" type="button">پیش‌نمایش روی دسکتاپ</button>
+            </div>
+          </details>
+          <ul class="features"></ul>
+        </div>
+      </article>
+    </template>
+
+    <script src="app.js"></script>
+  </body>
+</html>

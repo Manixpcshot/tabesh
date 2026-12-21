@@ -1,0 +1,105 @@
+//! Platform-neutral heart of Tabesh: which games exist, how to find and launch
+//! them, how to recognise them while running, and what the overlay can show.
+
+pub mod games;
+pub mod overlay;
+pub mod stores;
+pub mod system;
+pub mod widgets;
+
+pub use games::{catalog, find_game, Feature, FeatureKind, Game};
+pub use system::{Hive, ProcessInfo, System};
+
+/// Where a game was found and how to start it through its own launcher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installation {
+    /// Store or launcher shown to the user, e.g. "Steam".
+    pub source: &'static str,
+    pub launch: LaunchPlan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchPlan {
+    /// A launcher protocol link such as `steam://rungameid/271590`.
+    Uri(String),
+    /// A Microsoft Store app, addressed by its AppUserModelID.
+    StoreApp(String),
+    /// A launcher executable on disk, started from its own directory.
+    Executable(std::path::PathBuf),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Detection {
+    pub installation: Option<Installation>,
+    /// Extra explanation for the user, e.g. why a half-installed game is not launchable.
+    pub note: Option<&'static str>,
+}
+
+impl Detection {
+    pub fn found(source: &'static str, launch: LaunchPlan) -> Self {
+        Self {
+            installation: Some(Installation { source, launch }),
+            note: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameStatus {
+    NotInstalled,
+    Ready,
+    Running,
+}
+
+impl GameStatus {
+    /// A running process wins over detection: a game installed somewhere we do
+    /// not know about is still running.
+    pub fn resolve(installed: bool, running: bool) -> Self {
+        match (running, installed) {
+            (true, _) => Self::Running,
+            (false, true) => Self::Ready,
+            (false, false) => Self::NotInstalled,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotInstalled => "not_installed",
+            Self::Ready => "ready",
+            Self::Running => "running",
+        }
+    }
+}
+
+/// Process ids belonging to `game` among `processes`.
+pub fn running_pids(game: &dyn Game, processes: &[ProcessInfo]) -> Vec<u32> {
+    processes
+        .iter()
+        .filter(|p| game.is_game_process(p))
+        .map(|p| p.pid)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_takes_priority_over_installation() {
+        assert_eq!(GameStatus::resolve(false, false), GameStatus::NotInstalled);
+        assert_eq!(GameStatus::resolve(true, false), GameStatus::Ready);
+        assert_eq!(GameStatus::resolve(true, true), GameStatus::Running);
+        assert_eq!(GameStatus::resolve(false, true), GameStatus::Running);
+    }
+
+    #[test]
+    fn game_ids_are_unique() {
+        let mut ids: Vec<_> = catalog().iter().map(|g| g.id()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), catalog().len());
+        assert!(find_game("gta-v").is_some());
+        assert!(find_game("minecraft-java").is_some());
+        assert!(find_game("nope").is_none());
+    }
+}

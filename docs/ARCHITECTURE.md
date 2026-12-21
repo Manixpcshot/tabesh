@@ -1,0 +1,47 @@
+# Architecture
+
+```
+crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested.
+  src/games/       One file per game: detection, launch plan, process matching, features.
+  src/stores.rs    Steam and Epic install records, shared between games.
+  src/widgets.rs   Overlay widgets and the readings they use.
+  src/overlay.rs   Where the panel sits on the game window.
+src-tauri/         The Windows app.
+  src/monitor.rs   Background scan: installed? running?
+  src/overlay.rs   Native overlay window (GDI), its own thread.
+  src/commands.rs  The API the UI calls.
+  src/settings.rs  Per-game preferences (JSON in %APPDATA%\io.github.manixpcshot.tabesh).
+  src/windows.rs   Win32 wrappers.
+ui/                Launcher window: plain HTML, CSS and JavaScript, no build step.
+scripts/           End-to-end smoke test run by CI on the built executables.
+```
+
+## Add a game
+
+1. Implement `Game` in `crates/core/src/games/<name>.rs` and add it to `catalog()`.
+2. Add card art as `ui/assets/<id>.jpg`, and a `.card[data-game="<id>"]` rule in
+   `ui/styles.css` for its accent colour.
+3. Optionally give it an overlay accent in `accent()` in `src-tauri/src/overlay.rs`.
+
+The card, launch button, overlay toggle and settings come from the catalog.
+
+## Add a widget
+
+Implement `Widget` in `crates/core/src/widgets.rs` and add it to `widgets()`. If it
+needs a new reading, add a field to `Metrics` and fill it in `windows::metrics()`.
+It appears in every game's settings automatically, switched on. Slow readings (network
+latency, temperatures) should be sampled on a background thread, not in `metrics()`,
+which runs on the UI and overlay threads.
+
+## Game-specific tools and mods
+
+`Game::features()` lists a game's tools; today they only show as "coming soon".
+Anything that changes a game must be **single-player only**: no online sessions
+(including GTA Online and multiplayer servers) and no anti-cheat interaction. The
+overlay itself never injects into or reads the memory of a game.
+
+## Releases
+
+`.github/workflows/release.yml` runs on each push to `main` and publishes
+`v<major>.<minor>.<run number>`; bump major or minor in `src-tauri/tauri.conf.json`.
+Pull requests run the same build and smoke test without publishing.

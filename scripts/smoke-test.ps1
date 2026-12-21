@@ -1,0 +1,188 @@
+# End-to-end check of the built app on Windows, without the real games:
+# fake installs -> cards say "ready"; a fake GTA5.exe -> "running" and the
+# overlay appears over it without taking focus or clicks. Meant for CI runners:
+# it writes to HKCU and the Tabesh settings folder.
+param(
+    [Parameter(Mandatory)] [string] $Portable,
+    [Parameter(Mandatory)] [string] $Setup
+)
+$ErrorActionPreference = 'Stop'
+$work = Join-Path $env:TEMP 'tabesh-smoke'
+$shots = New-Item -ItemType Directory -Force smoke
+Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+
+function New-File([string] $path, [string] $content = '') {
+    New-Item -ItemType File -Force -Path $path -Value $content | Out-Null
+}
+
+# A Steam library containing GTA V.
+$steam = Join-Path $work 'Steam'
+New-File "$steam\steamapps\appmanifest_271590.acf" '"installdir" "Grand Theft Auto V"'
+New-File "$steam\steamapps\common\Grand Theft Auto V\GTA5.exe"
+New-Item -Force HKCU:\Software\Valve\Steam | Out-Null
+Set-ItemProperty HKCU:\Software\Valve\Steam -Name SteamPath -Value $steam
+
+# The official Minecraft launcher with one downloaded version.
+New-File "$work\pf86\Minecraft Launcher\MinecraftLauncher.exe"
+New-File "$work\appdata\.minecraft\versions\1.21.4\1.21.4.jar"
+
+# Overlay already switched on for GTA V.
+$config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
+New-File "$config\settings.json" '{"overlays":{"gta-v":{"enabled":true,"corner":"top-right"}}}'
+
+# A stand-in game: a borderless window from an executable called GTA5.exe.
+$gameDir = New-Item -ItemType Directory -Force "$work\fake"
+Set-Content "$gameDir\game.cs" @'
+using System; using System.Drawing; using System.Windows.Forms; using System.Runtime.InteropServices;
+class Game : Form {
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    protected override void OnShown(EventArgs e) {
+        base.OnShown(e);
+        // Windows only lets the "last input" process take focus; tap Alt first.
+        keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        SetForegroundWindow(Handle);
+    }
+    [STAThread] static void Main() {
+        SetProcessDPIAware();
+        var game = new Game { Text = "Fake game", FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds,
+            BackColor = Color.FromArgb(40, 90, 120) };
+        Application.Run(game);
+    }
+}
+'@
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /target:winexe /out:"$gameDir\GTA5.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$gameDir\game.cs"
+if ($LASTEXITCODE) { throw 'Could not compile the fake game.' }
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT rect);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+'@
+[Win]::SetProcessDPIAware() | Out-Null
+
+function Get-WindowPid([IntPtr] $window) {
+    $id = [uint32]0
+    [Win]::GetWindowThreadProcessId($window, [ref] $id) | Out-Null
+    $id
+}
+
+function Save-Screenshot([string] $name) {
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [System.Drawing.Graphics]::FromImage($image)
+    $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+    $image.Save((Join-Path $shots.FullName "$name.png"))
+    $graphics.Dispose(); $image.Dispose()
+}
+
+function Wait-Until([string] $what, [scriptblock] $condition) {
+    foreach ($attempt in 1..60) {
+        if (& $condition) { Write-Host "ok: $what"; return }
+        Start-Sleep -Milliseconds 500
+    }
+    Save-Screenshot 'failure'
+    throw "Timed out waiting for: $what"
+}
+
+# Reads the cards the way a screen reader does: each card's status comes just
+# before its title. (WebView2 ignores remote-debugging overrides when elevated,
+# as CI runners are, so UI Automation is the way in.)
+function Get-Cards {
+    $app.Refresh()
+    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return @{} }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $elements = $window.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+    $statuses = @{ 'نصب نیست' = 'not_installed'; 'آمادهٔ اجرا' = 'ready'; 'در حال اجرا' = 'running' }
+    $cards = @{}
+    $status = $null
+    foreach ($element in $elements) {
+        $name = "$($element.Current.Name)".Trim()
+        if ($statuses.ContainsKey($name) -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text) {
+            $status = $statuses[$name]
+        }
+        elseif ($name -eq 'GTA V') { $cards['gta-v'] = $status }
+        elseif ($name -eq 'Minecraft Java') { $cards['minecraft-java'] = $status }
+    }
+    $cards
+}
+
+$saved = @{ APPDATA = $env:APPDATA; PF86 = ${env:ProgramFiles(x86)}; ProgramData = $env:ProgramData }
+$app = $null
+$game = $null
+try {
+    # Point detection at the fake library. Only the child process sees these.
+    $env:APPDATA = "$work\appdata"
+    ${env:ProgramFiles(x86)} = "$work\pf86"
+    $env:ProgramData = "$work\programdata"
+    $app = Start-Process (Resolve-Path $Portable) -PassThru
+    $env:APPDATA = $saved.APPDATA
+    ${env:ProgramFiles(x86)} = $saved.PF86
+    $env:ProgramData = $saved.ProgramData
+
+    Wait-Until 'both fake installs are ready' {
+        $cards = Get-Cards
+        $cards.'gta-v' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready'
+    }
+    Start-Sleep 2
+    Save-Screenshot 'launcher'
+
+    $overlay = [Win]::FindWindow('TabeshOverlay', [NullString]::Value)
+    if ($overlay -eq [IntPtr]::Zero) { throw 'The overlay window was not created.' }
+    if ([Win]::IsWindowVisible($overlay)) { throw 'The overlay is visible without a game.' }
+
+    $game = Start-Process "$gameDir\GTA5.exe" -PassThru
+    Wait-Until 'the overlay is shown' { [Win]::IsWindowVisible($overlay) }
+    Start-Sleep 1
+    Save-Screenshot 'overlay'
+
+    if ((Get-WindowPid ([Win]::GetForegroundWindow())) -ne $game.Id) { throw 'The game lost focus.' }
+    $rect = New-Object Win+RECT
+    [Win]::GetWindowRect($overlay, [ref] $rect) | Out-Null
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    Write-Host "overlay at $($rect.Left),$($rect.Top) - $($rect.Right),$($rect.Bottom) on $($screen.Width)x$($screen.Height)"
+    if ($rect.Right -gt $screen.Width -or $rect.Right -lt $screen.Width - 80 -or $rect.Top -gt 80) {
+        throw 'The overlay is not in the top-right corner of the game.'
+    }
+    $centre = New-Object Win+POINT
+    $centre.X = ($rect.Left + $rect.Right) / 2
+    $centre.Y = ($rect.Top + $rect.Bottom) / 2
+    if ((Get-WindowPid ([Win]::WindowFromPoint($centre))) -ne $game.Id) { throw 'The overlay is not click-through.' }
+
+    # Tabesh is hidden behind the game, and a hidden WebView does not refresh its
+    # accessibility tree. Minimising the game reveals it; the overlay must go too.
+    $game.Refresh()
+    [Win]::ShowWindow($game.MainWindowHandle, 6) | Out-Null # SW_MINIMIZE
+    Wait-Until 'the overlay hides while the game is minimised' { -not [Win]::IsWindowVisible($overlay) }
+    Wait-Until 'GTA V is reported as running' { (Get-Cards).'gta-v' -eq 'running' }
+    Save-Screenshot 'running'
+
+    Stop-Process $game
+    Wait-Until 'GTA V is ready again' { (Get-Cards).'gta-v' -eq 'ready' }
+}
+finally {
+    if ($game -and -not $game.HasExited) { Stop-Process $game -Force }
+    if ($app -and -not $app.HasExited) { Stop-Process $app -Force }
+}
+
+# The installer installs silently for the current user.
+Start-Process (Resolve-Path $Setup) -ArgumentList '/S' -Wait
+$installed = Join-Path $env:LOCALAPPDATA 'Tabesh\tabesh.exe'
+if (-not (Test-Path $installed)) { throw "The installer did not create $installed" }
+Write-Host "ok: installed to $installed"

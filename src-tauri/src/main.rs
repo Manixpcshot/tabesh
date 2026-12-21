@@ -1,0 +1,42 @@
+// Release builds are a GUI app: no console window.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(not(windows))]
+compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
+
+mod commands;
+mod monitor;
+mod overlay;
+mod settings;
+mod state;
+mod windows;
+
+use std::sync::Arc;
+use tauri::Manager;
+
+fn main() {
+    tauri::Builder::default()
+        // A second instance would draw a second overlay; focus the first instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let settings_path = app.path().app_config_dir()?.join("settings.json");
+            let shared = Arc::new(state::Shared::load(settings_path));
+            monitor::spawn(shared.clone());
+            overlay::spawn(shared.clone());
+            app.manage(shared);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::snapshot,
+            commands::launch_game,
+            commands::set_overlay,
+            commands::preview_overlay,
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start Tabesh");
+}
