@@ -380,7 +380,7 @@ try {
     # The page does not redraw while a game covers it; give it time to catch up
     # before pressing anything, and press again if a press went nowhere.
     Start-Sleep 3
-    $setUp = 'Set up (installs RivaTuner)'
+    $rtssButton = 'Set up (installs RivaTuner)'
     foreach ($attempt in 1..3) {
         Invoke-Button 'Library'
         Start-Sleep 1
@@ -388,10 +388,10 @@ try {
         Start-Sleep 1
         Invoke-Button 'Overlay'
         Start-Sleep 2
-        if (Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq $setUp }) { break }
-        Write-Host "::warning::no '$setUp' button on try $attempt; the page shows: $((Get-Elements | ForEach-Object { "$($_.Current.Name)".Trim() } | Where-Object { $_ }) -join ' | ')"
+        if (Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq $rtssButton }) { break }
+        Write-Host "::warning::no '$rtssButton' button on try $attempt; the page shows: $((Get-Elements | ForEach-Object { "$($_.Current.Name)".Trim() } | Where-Object { $_ }) -join ' | ')"
     }
-    Invoke-Button $setUp
+    Invoke-Button $rtssButton
     foreach ($attempt in 1..180) {
         if (Get-Process RTSS -ErrorAction SilentlyContinue) { break }
         Start-Sleep 1
