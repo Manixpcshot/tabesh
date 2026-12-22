@@ -1,5 +1,6 @@
 //! State shared between the UI commands, the game monitor and the overlay.
 
+use crate::playtime::{Played, Playtime};
 use crate::sensors::{Sample, Stats};
 use crate::settings::{OverlaySettings, PageSettings, Preferences, Settings};
 use crate::windows::WinSystem;
@@ -27,11 +28,14 @@ pub struct Shared {
     games: Mutex<HashMap<&'static str, GameState>>,
     preview: Mutex<Option<(&'static str, Instant)>>,
     sample: Mutex<Sample>,
+    playtime: Mutex<Playtime>,
 }
 
 impl Shared {
     pub fn load(settings_path: PathBuf) -> Self {
+        let playtime = Playtime::load(settings_path.with_file_name("playtime.json"));
         Self {
+            playtime: Mutex::new(playtime),
             settings: Mutex::new(Settings::load(&settings_path)),
             settings_path,
             games: Mutex::default(),
@@ -93,6 +97,22 @@ impl Shared {
     pub fn refresh(&self, game: &dyn Game) {
         let detection = self.detect(game);
         self.games().entry(game.id()).or_default().detection = detection;
+    }
+
+    pub fn observe_play(&self, game_id: &'static str, running: bool, today: &str) {
+        lock(&self.playtime).observe(game_id, running, today);
+    }
+
+    pub fn played(&self, game_id: &str) -> Played {
+        lock(&self.playtime).of(game_id)
+    }
+
+    pub fn reset_playtime(&self, game_id: &str) -> io::Result<()> {
+        lock(&self.playtime).reset(game_id)
+    }
+
+    pub fn flush_playtime(&self) {
+        lock(&self.playtime).flush();
     }
 
     pub fn set_sample(&self, sample: Sample) {

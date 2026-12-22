@@ -248,6 +248,7 @@ function createCard(game) {
       { className: "art" },
       h("span", { className: "status" }),
       h("div", {}, h("h3", { dir: "auto" }), h("p", { className: "source" })),
+      h("span", { className: "hours", dir: "auto" }),
     ),
     // Covers the card; the texts stay readable one by one to screen readers.
     h("button", { type: "button", className: "open", onclick: () => openGame(game.id) }),
@@ -263,7 +264,133 @@ function updateCard(card, game) {
   card.querySelector(".status").textContent = t(`status.${status}`);
   card.querySelector("h3").textContent = nameOf(game);
   card.querySelector(".source").textContent = sourceText(game);
+  const hours = card.querySelector(".hours");
+  hours.textContent = game.played.seconds >= 60 ? duration(game.played.seconds) : "";
   card.querySelector(".open").setAttribute("aria-label", t("game.open", { game: nameOf(game) }));
+}
+
+// ---------- play time ----------
+
+const playPage = document.getElementById("playtime");
+/** Days shown in the chart. */
+const CHART_DAYS = 14;
+
+function duration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return t("time.minutes", { m: minutes });
+  return t("time.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
+}
+
+/** The last `count` local dates, oldest first. UTC arithmetic has no DST gaps. */
+function lastDays(count) {
+  const today = Date.parse(state.snapshot.today);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(today - (count - 1 - i) * 86400000).toISOString().slice(0, 10),
+  );
+}
+
+function dayLabel(date, options) {
+  const locale = state.snapshot.preferences.language === "fa" ? "fa-IR" : "en-GB";
+  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...options }).format(Date.parse(date));
+}
+
+function lastPlayed(game) {
+  const { last } = game.played;
+  if (!last) return t("time.never");
+  if (last === state.snapshot.today) return t("time.today");
+  return dayLabel(last, { day: "numeric", month: "short" });
+}
+
+const playedOn = (games, days) =>
+  games.reduce((sum, g) => sum + days.reduce((s, d) => s + (g.played.days[d] ?? 0), 0), 0);
+
+let drawnPlaytime;
+
+function renderPlaytime() {
+  if (state.page !== "playtime" || !state.snapshot) return;
+  const { games, today, preferences } = state.snapshot;
+  // Redrawn only when a number on it changes, so focus is kept.
+  const key = JSON.stringify([
+    today,
+    preferences.language,
+    games.map((g) => [nameOf(g), colorOf(g), g.page.art, g.played]),
+  ]);
+  if (key === drawnPlaytime && playPage.firstChild) return;
+  drawnPlaytime = key;
+
+  const days = lastDays(CHART_DAYS);
+  const totals = days.map((day) => playedOn(games, [day]));
+  const peak = Math.max(3600, ...totals);
+  const longest = Math.max(1, ...games.map((g) => g.played.seconds));
+  const sum = (label, seconds) =>
+    h("article", { className: "tile" }, h("h3", {}, t(label)), h("b", {}, duration(seconds)));
+
+  playPage.replaceChildren(
+    h(
+      "div",
+      { className: "tiles" },
+      sum("time.total", games.reduce((s, g) => s + g.played.seconds, 0)),
+      sum("time.week", playedOn(games, days.slice(-7))),
+      sum("time.day", playedOn(games, [today])),
+    ),
+    h(
+      "section",
+      { className: "block" },
+      h("h3", {}, t("time.chart")),
+      h(
+        "div",
+        { className: "chart", dir: "ltr" },
+        days.map((day, i) =>
+          h(
+            "div",
+            { title: `${dayLabel(day, { dateStyle: "medium" })} · ${duration(totals[i])}` },
+            h(
+              "span",
+              {},
+              games
+                .filter((g) => g.played.days[day])
+                .map((g) =>
+                  h("i", {
+                    style: `height: ${(g.played.days[day] / peak) * 100}%; background: ${colorOf(g)}`,
+                  }),
+                ),
+            ),
+            h("small", {}, dayLabel(day, { day: "numeric" })),
+          ),
+        ),
+      ),
+    ),
+    ...[...games]
+      .sort((a, b) => b.played.seconds - a.played.seconds)
+      .map((game) => {
+        const row = h(
+          "button",
+          { type: "button", className: "played", onclick: () => openGame(game.id) },
+          h("span", { className: "thumb" }),
+          h(
+            "span",
+            { className: "about" },
+            h("b", { dir: "auto" }, nameOf(game)),
+            h("i", {}, h("s", { style: `width: ${(game.played.seconds / longest) * 100}%` })),
+            h(
+              "small",
+              {},
+              t("time.detail", { sessions: game.played.sessions, last: lastPlayed(game) }),
+            ),
+          ),
+          h("strong", {}, duration(game.played.seconds)),
+        );
+        row.dataset.game = game.id;
+        dress(row, game);
+        return row;
+      }),
+    h("p", { className: "hint" }, t("time.hint")),
+  );
+}
+
+async function resetPlaytime(id) {
+  await call("reset_playtime", { id });
+  await reload();
 }
 
 // ---------- this PC ----------
@@ -1222,6 +1349,7 @@ function renderGame() {
             ),
           ]
         : [h("p", { className: "hint" }, t("game.locate")), locationButtons(game)],
+      h("p", { className: "playedfor" }),
       game.note ? h("p", { className: "note" }, t(`note.${game.note}`)) : null,
     ),
     h(
@@ -1262,6 +1390,10 @@ function updateGamePage() {
     play.disabled = status !== "ready" || state.launching.has(game.id);
     play.textContent = status === "running" ? t("game.running") : `▶  ${t("game.play")}`;
   }
+  gamePage.querySelector(".playedfor").textContent = t("time.summary", {
+    time: duration(game.played.seconds),
+    last: lastPlayed(game),
+  });
   const toggle = gamePage.querySelector(".launch .switch input");
   if (toggle) toggle.checked = game.overlay.enabled;
   if (gamePage.querySelector(".tiles")) updateTiles(gamePage, state.snapshot.stats);
@@ -1454,6 +1586,7 @@ function showPage(page) {
   }
   renderSettings();
   renderGame();
+  renderPlaytime();
 }
 
 function openSettings(section) {
@@ -1497,6 +1630,7 @@ async function load() {
   renderSystem();
   renderLibrary();
   updateGamePage();
+  renderPlaytime();
   return true;
 }
 
@@ -1529,6 +1663,165 @@ async function refresh() {
   }
 }
 
+// ---------- right-click menu ----------
+
+const menu = document.getElementById("menu");
+
+function closeMenu() {
+  menu.hidden = true;
+}
+
+/** An entry; `checked` makes it a tick box. */
+function item(label, action, { checked, disabled } = {}) {
+  return h(
+    "button",
+    {
+      type: "button",
+      role: checked === undefined ? "menuitem" : "menuitemcheckbox",
+      "aria-checked": checked === undefined ? "false" : String(checked),
+      disabled,
+      onclick: () => {
+        closeMenu();
+        action();
+      },
+    },
+    label,
+  );
+}
+
+const divider = () => h("hr", {});
+
+/** Saves an app-wide choice made from the menu. */
+async function choose(change) {
+  await savePreferences(change);
+  renderSettings();
+}
+
+function gameMenu(id) {
+  const game = gameById(id);
+  const installed = game.status === "ready" || game.status === "running";
+  const onPage = state.page === "game" && state.game === id;
+  const picture = async (command) => {
+    if ((await call(command, { id }, game)) === false) return;
+    state.art.delete(id);
+    await reload();
+  };
+  // Forgetting hours cannot be undone, so it takes a second click.
+  const reset = item(t("menu.resetTime"), () => resetPlaytime(id), {
+    disabled: !game.played.sessions,
+  });
+  const confirmReset = (event) => {
+    if (reset.classList.contains("armed")) return;
+    event.stopImmediatePropagation();
+    reset.classList.add("armed");
+    reset.textContent = t("menu.confirm");
+  };
+  reset.addEventListener("click", confirmReset, { capture: true });
+
+  return [
+    h("header", { dir: "auto" }, nameOf(game)),
+    installed
+      ? item(`▶  ${t("game.play")}`, () => launch(id), { disabled: game.status !== "ready" })
+      : item(t("game.folder"), () => locate(gameById(id), true)),
+    installed ? null : item(t("game.file"), () => locate(gameById(id), false)),
+    onPage ? null : item(t("menu.open"), () => openGame(id)),
+    item(t("overlay.enabled"), () => saveOverlay(id, { enabled: !gameById(id).overlay.enabled }), {
+      checked: game.overlay.enabled,
+    }),
+    item(t("game.customize"), () => openGame(id, "overlay")),
+    divider(),
+    item(t("menu.picture"), () => picture("pick_art")),
+    game.page.art ? item(t("page.builtIn"), () => picture("clear_art")) : null,
+    item(t("menu.look"), () => openGame(id, "customize")),
+    divider(),
+    reset,
+    onPage ? item(t("game.back"), () => showPage("library")) : null,
+  ];
+}
+
+function appMenu() {
+  const preferences = state.snapshot.preferences;
+  const toggle = (label, key) =>
+    item(t(label), () => choose({ [key]: !preferences[key] }), { checked: preferences[key] });
+  return [
+    item(t("nav.library"), () => showPage("library")),
+    item(t("nav.playtime"), () => showPage("playtime")),
+    item(t("nav.settings"), () => showPage("settings")),
+    divider(),
+    h(
+      "div",
+      { className: "palette" },
+      Object.entries(THEMES).map(([name, [background, , , accent]]) =>
+        h("button", {
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": String(preferences.theme === name),
+          "aria-label": t(`theme.${name}`),
+          title: t(`theme.${name}`),
+          style: `--t-bg: ${background}; --t-accent: ${accent}`,
+          onclick: () => {
+            closeMenu();
+            choose({ theme: name, accent });
+          },
+        }),
+      ),
+    ),
+    toggle("appearance.glass", "glass"),
+    item(
+      t("menu.compact"),
+      () => choose({ card_size: preferences.card_size === "compact" ? "large" : "compact" }),
+      { checked: preferences.card_size === "compact" },
+    ),
+    toggle("appearance.dashboard", "show_dashboard"),
+    toggle("appearance.motion", "reduce_motion"),
+    item(preferences.language === "fa" ? "English" : "فارسی", () =>
+      choose({ language: preferences.language === "fa" ? "en" : "fa" }),
+    ),
+    divider(),
+    item(t("menu.fullscreen"), async () =>
+      appWindow.setFullscreen(!(await appWindow.isFullscreen())),
+    ),
+    item(t("update.check"), () => checkForUpdate(true)),
+    item(t("settings.appearance"), () => openSettings("appearance")),
+  ];
+}
+
+window.addEventListener("contextmenu", (event) => {
+  // Text fields keep the system's copy and paste menu.
+  if (event.target.closest("input[type=text]")) return;
+  event.preventDefault();
+  if (!state.snapshot || updateDialog.open || menu.contains(event.target)) return;
+  const id =
+    event.target.closest("[data-game]")?.dataset.game ??
+    (state.page === "game" ? state.game : undefined);
+  menu.replaceChildren(...(id ? gameMenu(id) : appMenu()).filter(Boolean));
+  menu.hidden = false;
+  // At the pointer, pushed back inside the window.
+  const x = Math.min(event.clientX, innerWidth - menu.offsetWidth - 8);
+  const y = Math.min(event.clientY, innerHeight - menu.offsetHeight - 8);
+  menu.style.left = `${Math.max(8, x)}px`;
+  menu.style.top = `${Math.max(8, y)}px`;
+  menu.focus();
+});
+window.addEventListener("pointerdown", (event) => {
+  if (!menu.contains(event.target)) closeMenu();
+});
+for (const name of ["blur", "resize", "wheel"]) {
+  window.addEventListener(name, (event) => {
+    if (!menu.contains(event.target)) closeMenu();
+  });
+}
+menu.tabIndex = -1;
+menu.addEventListener("keydown", (event) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const entries = [...menu.querySelectorAll("button:enabled")];
+  const at = entries.indexOf(document.activeElement);
+  const next = at < 0 && step < 0 ? entries.length - 1 : at + step;
+  entries[(next + entries.length) % entries.length]?.focus();
+});
+
 // ---------- window ----------
 
 /** The middle title bar button says what it will do next. */
@@ -1552,6 +1845,10 @@ document.getElementById("maximize").addEventListener("click", async () => {
 window.addEventListener("keydown", async (event) => {
   const { activeElement } = document;
   const typing = activeElement?.matches("input[type=text], select");
+  if (event.key === "Escape" && !menu.hidden) {
+    closeMenu();
+    return;
+  }
   if (event.key === "Escape" && state.page === "game" && !updateDialog.open && !typing) {
     showPage("library");
   }

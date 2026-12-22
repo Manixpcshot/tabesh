@@ -9,6 +9,7 @@ mod fps;
 mod http;
 mod monitor;
 mod overlay;
+mod playtime;
 mod rtss;
 mod sensors;
 mod settings;
@@ -58,11 +59,15 @@ fn main() {
             commands::pick_art,
             commands::clear_art,
             commands::art_url,
+            commands::reset_playtime,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")
-        .run(|_app, event| {
+        .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                if let Some(shared) = app.try_state::<Arc<state::Shared>>() {
+                    shared.flush_playtime();
+                }
                 // Both outlive the process unless cleared.
                 fps::stop_session();
                 rtss::release();

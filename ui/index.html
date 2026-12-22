@@ -15,6 +15,7 @@
       </div>
       <nav>
         <button type="button" data-page="library" data-i18n="nav.library"></button>
+        <button type="button" data-page="playtime" data-i18n="nav.playtime"></button>
         <button type="button" data-page="settings" data-i18n="nav.settings"></button>
       </nav>
       <div class="spacer" data-tauri-drag-region></div>
@@ -52,12 +53,16 @@
 
     <main id="game" class="page" hidden></main>
 
+    <main id="playtime" class="page" hidden></main>
+
     <main id="settings" class="page" hidden>
       <aside></aside>
       <div class="panel"></div>
     </main>
 
     <dialog id="update"></dialog>
+
+    <div id="menu" role="menu" hidden></div>
 
     <div id="toast" role="status"></div>
 

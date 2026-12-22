@@ -1,5 +1,6 @@
 //! The API the web UI calls. Errors are codes that the UI translates.
 
+use crate::playtime::Played;
 use crate::sensors::Stats;
 use crate::settings::{OverlaySettings, PageSettings, Preferences};
 use crate::state::Shared;
@@ -18,6 +19,8 @@ use tauri_plugin_dialog::DialogExt;
 pub struct Snapshot {
     version: String,
     stats: Stats,
+    /// The local date, `YYYY-MM-DD`.
+    today: String,
     preferences: Preferences,
     widgets: Vec<&'static str>,
     games: Vec<GameView>,
@@ -35,6 +38,7 @@ struct GameView {
     executables: &'static [&'static str],
     overlay: OverlaySettings,
     page: PageSettings,
+    played: Played,
     features: Vec<FeatureView>,
 }
 
@@ -67,6 +71,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 executables: game.manual_executables(),
                 overlay: shared.overlay_settings(game.id()),
                 page: shared.page_settings(game.id()),
+                played: shared.played(game.id()),
                 features: game
                     .features()
                     .iter()
@@ -85,6 +90,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
     Snapshot {
         version: app.package_info().version.to_string(),
         stats: shared.stats(),
+        today: windows::today(),
         preferences: shared.preferences(),
         widgets: widgets().iter().map(|w| w.id).collect(),
         games,
@@ -159,6 +165,11 @@ pub fn apply_overlay_to_all(id: String, shared: State<'_, Arc<Shared>>) -> Resul
 pub fn preview_overlay(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     shared.start_preview(known_game(&id)?.id());
     Ok(())
+}
+
+#[tauri::command]
+pub fn reset_playtime(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    saved(shared.reset_playtime(known_game(&id)?.id()))
 }
 
 #[tauri::command]
