@@ -18,7 +18,7 @@ use windows_sys::Win32::System::ProcessStatus::{
 };
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-    REG_BINARY, REG_DWORD, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
+    REG_BINARY, REG_DWORD, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -111,7 +111,6 @@ pub struct RegistryPrefs;
 impl Prefs for RegistryPrefs {
     fn read(&self, key: &str, name: &str) -> Option<Pref> {
         let (key, name) = (wide(key), wide(name));
-        let flags = RRF_RT_REG_DWORD | RRF_RT_REG_BINARY;
         let (mut kind, mut size) = (0, 0u32);
         let get = |kind: &mut u32, data: *mut c_void, size: &mut u32| {
             // SAFETY: NUL-terminated strings; `data` is null or holds `size` bytes.
@@ -120,7 +119,9 @@ impl Prefs for RegistryPrefs {
                     HKEY_CURRENT_USER,
                     key.as_ptr(),
                     name.as_ptr(),
-                    flags,
+                    // Not "DWORD or binary": together those two mean a
+                    // binary value of four bytes, and Muck's save is longer.
+                    RRF_RT_ANY,
                     kind,
                     data,
                     size,
@@ -135,10 +136,10 @@ impl Prefs for RegistryPrefs {
             return None;
         }
         data.truncate(size as usize);
-        if kind == REG_DWORD {
-            Some(Pref::Number(u32::from_le_bytes(data.try_into().ok()?)))
-        } else {
-            Some(Pref::Bytes(data))
+        match kind {
+            REG_DWORD => Some(Pref::Number(u32::from_le_bytes(data.try_into().ok()?))),
+            REG_BINARY => Some(Pref::Bytes(data)),
+            _ => None,
         }
     }
 
