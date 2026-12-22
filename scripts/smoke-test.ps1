@@ -474,8 +474,9 @@ finally {
 }
 
 # The frame timing helper, standing in for the launcher that would create the
-# shared memory and ask about a game.
-$map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew('Local\TabeshFrames', 132)
+# shared memory and ask about a game. A launcher closed a moment ago may still
+# be letting go of its own.
+$map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen('Local\TabeshFrames', 132)
 $view = $map.CreateViewAccessor()
 $game = Start-Process "$gameDir\GTA5.exe" -PassThru
 $helper = Start-Process (Resolve-Path $Portable) -PassThru -ArgumentList '--frames', $PID, "`"$env:USERDOMAIN\$env:USERNAME`""
