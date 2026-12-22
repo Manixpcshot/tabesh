@@ -133,7 +133,7 @@ mod tests {
                 format!("Steam/steamapps/appmanifest_{id}.acf"),
                 "\"installdir\" \"Game\"",
             );
-            sys.file(&format!("Steam/steamapps/common/Game/{}", game.path), "");
+            sys.file(format!("Steam/steamapps/common/Game/{}", game.path), "");
             let steam = sys.root.join("Steam");
             sys.set_registry(
                 Hive::CurrentUser,
