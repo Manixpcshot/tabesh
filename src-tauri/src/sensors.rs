@@ -2,6 +2,7 @@
 //! launcher's system panel.
 
 use crate::fps::{self, Tracer};
+use crate::helper;
 use crate::rtss;
 use crate::state::Shared;
 use crate::windows::{self, wide, CpuSampler};
@@ -101,6 +102,7 @@ pub fn spawn(shared: Arc<Shared>) {
             let target = target(&shared);
             let pids = target.as_ref().map_or(&[][..], |t| &t.pids);
             fps::watch(pids);
+            let helped = helper::sync(pids);
             match &target {
                 Some(_) if fps_allowed && tracer.is_none() => tracer = Tracer::start().ok(),
                 None => tracer = None,
@@ -117,7 +119,7 @@ pub fn spawn(shared: Arc<Shared>) {
             metrics.frames = pids
                 .iter()
                 .filter_map(|&pid| {
-                    let traced = fps::stats(pid);
+                    let traced = fps::stats(pid).or_else(|| helper::frames(pid));
                     match rtss::fps(pid) {
                         Some(fps) => Some(Frames {
                             fps,
@@ -162,7 +164,7 @@ pub fn spawn(shared: Arc<Shared>) {
                 session: target.as_ref().map(|t| t.session),
                 cpu_name: cpu_name.clone(),
                 gpu_name: gpu_name.clone(),
-                fps_allowed,
+                fps_allowed: fps_allowed || helped,
                 rtss: rtss::available(),
                 exclusive,
                 history: history.clone(),

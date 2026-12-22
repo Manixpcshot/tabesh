@@ -39,6 +39,11 @@ const GAME_COLORS = {
   rdr2: "#e5484d",
   "minecraft-java": "#54d66e",
   brotato: "#f0b64a",
+  muck: "#50c8be",
+  "among-us": "#ff5c6c",
+  inzoi: "#a88bff",
+  cs2: "#e8c44a",
+  dinkum: "#ec8648",
 };
 
 const state = {
@@ -914,22 +919,25 @@ function overlaySection() {
       t("overlay.enabled"),
       switchControl("", overlay.enabled, (enabled) => save({ enabled })),
     ),
-    // Brotato's own full screen is already borderless.
-    game.id === "brotato"
+    state.snapshot.stats.fps_allowed || state.snapshot.stats.rtss
       ? null
       : row(
-          t("fill.title"),
-          named(
-            switchControl("", game.fill_screen, (on) => setFillScreen(game.id, on)),
-            t("fill.title"),
-          ),
-          t("fill.hint"),
+          t("general.fps"),
+          h("button", { type: "button", onclick: allowFps }, t("fps.allow")),
+          t("fps.blocked"),
         ),
     row(
-      t("rtss.title"),
-      rtssControl(),
-      t("rtss.hint"),
+      t("fill.title"),
+      named(
+        switchControl("", game.fill_screen, (on) => setFillScreen(game.id, on)),
+        t("fill.title"),
+      ),
+      t(game.edits_settings ? "fill.hint" : "fill.hintWindow"),
     ),
+    // Nothing is offered that would load into a game guarded by anti-cheat.
+    game.anti_cheat
+      ? row(t("rtss.title"), h("span", { className: "hint" }, "—"), t("rtss.protected"))
+      : row(t("rtss.title"), rtssControl(), t("rtss.hint")),
     row(
       t("overlay.preset"),
       h(
@@ -1896,12 +1904,10 @@ function gameMenu(id) {
       checked: game.overlay.enabled,
     }),
     item(t("game.customize"), () => openGame(id, "overlay")),
-    id === "brotato"
-      ? null
-      : item(t("fill.title"), () => setFillScreen(id, !gameById(id).fill_screen), {
-          checked: game.fill_screen,
-          disabled: game.status === "running",
-        }),
+    item(t("fill.title"), () => setFillScreen(id, !gameById(id).fill_screen), {
+      checked: game.fill_screen,
+      disabled: game.status === "running",
+    }),
     divider(),
     item(t("menu.picture"), () => picture("pick_art")),
     game.page.art ? item(t("page.builtIn"), () => picture("clear_art")) : null,

@@ -18,7 +18,7 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 ## What it does
 
 - Finds **GTA V** (Steam, Epic Games, Rockstar; Legacy and Enhanced),
-  **Red Dead Redemption 2** (Steam, Epic Games, Rockstar), **Minecraft Java** (official Minecraft Launcher) and **Brotato** (Steam, Epic Games).
+  **Red Dead Redemption 2** (Steam, Epic Games, Rockstar), **Minecraft Java** (official Minecraft Launcher), **Brotato**, **Muck**, **Among Us**, **inZOI**, **Counter-Strike 2** and **Dinkum** (Steam, Epic Games).
 - Lets you point it at a game folder or `.exe` if it misses one.
 - Lists installed games first, shows whether each is ready or running, and starts
   it through its launcher.

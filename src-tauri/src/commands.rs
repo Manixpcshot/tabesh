@@ -46,6 +46,9 @@ struct GameView {
     page: PageSettings,
     played: Played,
     fill_screen: bool,
+    /// Whether "full screen with overlay" can change the game's own settings.
+    edits_settings: bool,
+    anti_cheat: bool,
     features: Vec<FeatureView>,
 }
 
@@ -80,6 +83,8 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 page: shared.page_settings(game.id()),
                 played: shared.played(game.id()),
                 fill_screen: shared.fills_screen(game.id()),
+                edits_settings: !files_of(&app, game).is_empty(),
+                anti_cheat: game.anti_cheat(),
                 features: game
                     .features()
                     .iter()
@@ -123,6 +128,7 @@ pub async fn launch_game(
     // RivaTuner has to be running before the game to draw inside it. It is
     // optional, so declining Windows' question must not stop the game.
     let wants_rtss = shared.overlay_settings(known_game(&id)?.id()).enabled
+        && !known_game(&id)?.anti_cheat()
         && shared.preferences().renderer != Renderer::Window;
     if wants_rtss && !rtss::available() && rtss::executable().is_some() {
         let _ = blocking(|| {
@@ -383,12 +389,12 @@ pub fn set_preferences(
     saved(shared.update_settings(|s| s.preferences = preferences))
 }
 
-/// Asks Windows, with its own confirmation prompt, to add this user to the
-/// "Performance Log Users" group, whose members may read frame timings. Takes
-/// effect at the next sign-in.
+/// Asks Windows, with its own confirmation prompt, for a helper that reads
+/// frame timings right away. It also adds this user to "Performance Log Users",
+/// so no helper is needed after the next sign-in.
 #[tauri::command]
 pub fn allow_fps() -> Result<(), String> {
-    windows::join_performance_log_users().map_err(|code| format!("allow_fps:{code}"))
+    windows::start_frames_helper().map_err(|code| format!("allow_fps:{code}"))
 }
 
 /// Asks the user where a game is. Returns `false` if they cancel. Async, because

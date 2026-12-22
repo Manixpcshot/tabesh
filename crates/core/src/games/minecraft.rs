@@ -44,6 +44,10 @@ impl Game for MinecraftJava {
     }
 
     // A launcher, not the game: these start Java for us.
+    fn opengl(&self) -> bool {
+        true
+    }
+
     fn manual_executables(&self) -> &'static [&'static str] {
         &[
             "MinecraftLauncher.exe",

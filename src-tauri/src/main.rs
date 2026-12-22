@@ -6,6 +6,7 @@ compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable p
 
 mod commands;
 mod fps;
+mod helper;
 mod http;
 mod monitor;
 mod overlay;
@@ -21,6 +22,17 @@ use std::sync::Arc;
 use tauri::Manager;
 
 fn main() {
+    // The elevated frame timing helper, not the launcher.
+    let args: Vec<String> = std::env::args().collect();
+    if let [_, flag, launcher, user] = args.as_slice() {
+        if flag == "--frames" {
+            if let Ok(launcher) = launcher.parse() {
+                helper::run(launcher, user);
+            }
+            return;
+        }
+    }
+
     tauri::Builder::default()
         // A second instance would draw a second overlay; focus the first instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

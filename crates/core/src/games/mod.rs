@@ -6,6 +6,7 @@ mod gta_v;
 mod minecraft;
 mod rdr2;
 mod rockstar;
+mod simple;
 
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
 use std::path::Path;
@@ -23,6 +24,17 @@ pub trait Game: Sync {
     /// Whether [`ProcessInfo::window_titles`] should be collected for a process
     /// with this executable name.
     fn needs_window_titles(&self, _executable: &str) -> bool {
+        false
+    }
+
+    /// Whether it draws with OpenGL. Windows drivers may treat such a window
+    /// that exactly covers the screen as exclusive fullscreen.
+    fn opengl(&self) -> bool {
+        false
+    }
+
+    /// Whether anti-cheat guards it, so nothing should be loaded into it.
+    fn anti_cheat(&self) -> bool {
         false
     }
 
@@ -54,6 +66,11 @@ pub fn catalog() -> &'static [&'static dyn Game] {
         &rdr2::Rdr2,
         &minecraft::MinecraftJava,
         &brotato::Brotato,
+        &simple::MUCK,
+        &simple::AMONG_US,
+        &simple::INZOI,
+        &simple::CS2,
+        &simple::DINKUM,
     ]
 }
 

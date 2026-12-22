@@ -141,7 +141,9 @@ mod tests {
         assert!(find_game("gta-v").is_some());
         assert!(find_game("rdr2").is_some());
         assert!(find_game("minecraft-java").is_some());
-        assert!(find_game("brotato").is_some());
+        for id in ["brotato", "muck", "among-us", "inzoi", "cs2", "dinkum"] {
+            assert!(find_game(id).is_some());
+        }
         assert!(find_game("nope").is_none());
     }
 

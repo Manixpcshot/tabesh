@@ -178,8 +178,9 @@ pub fn fps(pid: u32) -> Option<f32> {
     let start = memory.u32(entry + 268)?;
     let end = memory.u32(entry + 272)?;
     let frames = memory.u32(entry + 276)?;
-    let span = end.checked_sub(start).filter(|&s| s > 0)?;
-    Some(1000.0 * frames as f32 / span as f32).filter(|&fps| fps > 0.0)
+    // Until the first period is over, RTSS has no start time or count yet.
+    let span = end.checked_sub(start).filter(|&s| s > 0 && start > 0)?;
+    Some(1000.0 * frames as f32 / span as f32).filter(|&fps| fps >= 1.0)
 }
 
 /// Puts `text` on the in-game display. Returns `false` if RTSS is not running.

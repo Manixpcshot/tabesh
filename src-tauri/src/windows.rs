@@ -197,16 +197,15 @@ pub fn exclusive_fullscreen() -> bool {
     result >= 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN
 }
 
-/// Runs an elevated command that adds the current user to "Performance Log
-/// Users", addressed by its SID because the name is translated. Windows asks the
-/// user first. Fails with the shell error code, e.g. when they decline.
-pub fn join_performance_log_users() -> Result<(), usize> {
+/// Starts this program again, elevated, as the frame timing helper (see
+/// [`crate::helper`]). Windows asks the user first. Fails with the shell error
+/// code, e.g. when they decline.
+pub fn start_frames_helper() -> Result<(), usize> {
     let variable = |name| std::env::var(name).unwrap_or_default();
-    let user = format!("{}\\{}", variable("USERDOMAIN"), variable("USERNAME")).replace('\'', "''");
-    let parameters = wide(format!(
-        "-NoProfile -Command \"Add-LocalGroupMember -SID S-1-5-32-559 -Member '{user}'\""
-    ));
-    let (verb, program) = (wide("runas"), wide("powershell.exe"));
+    let user = format!("{}\\{}", variable("USERDOMAIN"), variable("USERNAME"));
+    let program = wide(std::env::current_exe().map_err(|_| 0usize)?);
+    let parameters = wide(format!("--frames {} \"{user}\"", std::process::id()));
+    let verb = wide("runas");
     // SAFETY: every pointer is null or a NUL-terminated string that outlives the call.
     let result = unsafe {
         ShellExecuteW(
