@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fs, io, thread};
 use tabesh_core::cheats::codes::{Code, Typed};
 use tabesh_core::cheats::{backup_saves, godot, unity, CheatKind, Installed};
-use tabesh_core::{find_game, Game, System};
+use tabesh_core::{find_game, locate_manual, Game, LaunchPlan, System};
 use tauri::{AppHandle, Manager, State};
 
 /// Serialises Tabesh's own read-change-write of `state.json`.
@@ -107,10 +107,14 @@ fn cheatable(id: &str) -> Result<(&'static dyn Game, CheatKind), String> {
 }
 
 pub fn game_dir(game: &dyn Game, shared: &Shared) -> Option<PathBuf> {
-    match shared.game_path(game.id()) {
-        Some(path) if path.is_file() => path.parent().map(Path::to_path_buf),
-        Some(path) => Some(path),
-        None => game.install_dir(&WinSystem),
+    let manual = shared
+        .game_path(game.id())
+        .and_then(|path| locate_manual(game, &path));
+    match manual {
+        Some(LaunchPlan::Executable(exe)) => exe.parent().map(Path::to_path_buf),
+        // A chosen location that no longer holds the game is passed over, as
+        // detection does.
+        _ => game.install_dir(&WinSystem),
     }
     .filter(|dir| dir.is_dir())
 }
