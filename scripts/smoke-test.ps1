@@ -35,12 +35,16 @@ New-File "$work\appdata\.minecraft\versions\1.21.4\1.21.4.jar"
 
 # Brotato outside any store, located by hand.
 New-File "$work\Portable\Brotato\Brotato.exe"
+# And CS2 in Steam.
+New-File "$steam\steamapps\appmanifest_730.acf" '"installdir" "Counter-Strike Global Offensive"'
+New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe"
 
 # Overlay already switched on for GTA V, with every widget.
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
     preferences = @{ check_updates = $false }
     overlays = @{
+        'brotato' = @{ enabled = $true }
         'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') }
         # Text only, at a dragged spot: top centre.
         'rdr2' = @{ enabled = $true; show_background = $false; border = $true; font = 'Consolas'; free = @(500, 0); widgets = @('fps', 'cpu', 'clock') }
@@ -108,6 +112,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /out:"$gameDir\GTA5.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$gameDir\game.cs"
 if ($LASTEXITCODE) { throw 'Could not compile the fake game.' }
 Copy-Item "$gameDir\GTA5.exe" "$gameDir\RDR2.exe"
+Copy-Item -Force "$gameDir\GTA5.exe" "$work\Portable\Brotato\Brotato.exe"
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -180,6 +185,7 @@ function Get-Cards {
         elseif ($name -eq 'Red Dead Redemption 2') { $cards['rdr2'] = $status }
         elseif ($name -eq 'Minecraft Java') { $cards['minecraft-java'] = $status }
         elseif ($name -eq 'Brotato') { $cards['brotato'] = $status }
+        elseif ($name -eq 'Counter-Strike 2') { $cards['cs2'] = $status }
     }
     $cards
 }
@@ -245,9 +251,9 @@ try {
     ${env:ProgramFiles(x86)} = $saved.PF86
     $env:ProgramData = $saved.ProgramData
 
-    Wait-Until 'all four fake installs are ready' {
+    Wait-Until 'all five fake installs are ready' {
         $cards = Get-Cards
-        $cards.'gta-v' -eq 'ready' -and $cards.'rdr2' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready' -and $cards.'brotato' -eq 'ready'
+        $cards.'gta-v' -eq 'ready' -and $cards.'rdr2' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready' -and $cards.'brotato' -eq 'ready' -and $cards.'cs2' -eq 'ready'
     }
     Start-Sleep 2
     Save-Screenshot 'launcher'
@@ -352,6 +358,23 @@ try {
     Wait-Until 'the original RDR2 setting is back' { (Get-Content $rdr2Settings -Raw) -match 'windowed value="0"' }
     Invoke-Button 'Library'
 
+    # Brotato draws with OpenGL, and a driver may give such a window that exactly
+    # covers the screen exclusive fullscreen. Tabesh makes it one row taller.
+    $game = Start-Process "$work\Portable\Brotato\Brotato.exe" -PassThru
+    Wait-Until "Brotato's full screen reaches one row past the screen" {
+        $game.Refresh()
+        if ($game.MainWindowHandle -eq [IntPtr]::Zero) { return $false }
+        $area = New-Object Win+RECT
+        [Win]::GetWindowRect($game.MainWindowHandle, [ref] $area) | Out-Null
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $area.Top -eq 0 -and $area.Right -eq $screen.Width -and $area.Bottom -eq $screen.Height + 1
+    }
+    Wait-Until 'the overlay is shown over Brotato' { [Win]::IsWindowVisible($overlay) }
+    Start-Sleep 2
+    Save-Screenshot 'brotato'
+    Stop-Process $game
+    Wait-Until 'the overlay is gone again' { -not [Win]::IsWindowVisible($overlay) }
+
     # "Overlay in true full screen": one button installs RivaTuner, and a game
     # that takes the whole screen then gets the overlay drawn inside it.
     Invoke-Button 'Open GTA V'
@@ -436,6 +459,24 @@ try {
 finally {
     if ($game -and -not $game.HasExited) { Stop-Process $game -Force }
     if ($app -and -not $app.HasExited) { Stop-Process $app -Force }
+}
+
+# The frame timing helper, standing in for the launcher that would create the
+# shared memory and ask about a game.
+$map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew('Local\TabeshFrames', 132)
+$view = $map.CreateViewAccessor()
+$game = Start-Process "$gameDir\GTA5.exe" -PassThru
+$helper = Start-Process (Resolve-Path $Portable) -PassThru -ArgumentList '--frames', $PID, "`"$env:USERDOMAIN\$env:USERNAME`""
+try {
+    $view.Write(4, [uint32] $game.Id)
+    Wait-Until 'the helper reports the frame rate' {
+        $view.ReadUInt32(36) -eq $game.Id -and $view.ReadSingle(40) -ge 20
+    }
+    Write-Host "::notice::frame timing helper: $($view.ReadSingle(40)) FPS, 1% low $($view.ReadSingle(44))"
+}
+finally {
+    Stop-Process $game, $helper -Force -ErrorAction SilentlyContinue
+    $view.Dispose(); $map.Dispose()
 }
 
 # Self-update against the real releases. A new version can only be installed

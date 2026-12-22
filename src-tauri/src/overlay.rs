@@ -254,17 +254,25 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
 
 /// Stretches a windowed game over its screen without a frame, for the games the
 /// user asked it for. It then looks like full screen and the overlay shows.
+///
+/// An OpenGL game that exactly covers the screen is often given exclusive
+/// fullscreen by the driver, hiding every other window; one row of pixels past
+/// the screen's edge prevents that.
 fn fill_screen(shared: &Shared) {
     // SAFETY: no preconditions; a null or stale handle fails the calls below.
     let window = unsafe { GetForegroundWindow() };
     let pid = windows::window_pid(window);
-    let wanted = {
+    let game = {
         let games = shared.games();
-        catalog().iter().any(|g| {
-            games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)) && shared.fills_screen(g.id())
-        })
+        catalog()
+            .iter()
+            .copied()
+            .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))
     };
-    if !wanted {
+    let Some(game) = game else { return };
+    let stretch = shared.fills_screen(game.id());
+    let nudge = game.opengl() && (stretch || shared.overlay_settings(game.id()).enabled);
+    if !stretch && !nudge {
         return;
     }
     // SAFETY: the out-pointers are valid; only the window's frame and place are
@@ -273,10 +281,11 @@ fn fill_screen(shared: &Shared) {
         let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
         let frame = WS_CAPTION | WS_THICKFRAME;
         let mut client = RECT::default();
-        if style & frame == 0
-            || IsIconic(window) != 0
+        let mut outer = RECT::default();
+        if IsIconic(window) != 0
             || IsHungAppWindow(window) != 0
             || GetClientRect(window, &mut client) == 0
+            || GetWindowRect(window, &mut outer) == 0
             // Not a message box or splash screen.
             || client.right < 600
             || client.bottom < 400
@@ -293,14 +302,26 @@ fn fill_screen(shared: &Shared) {
             return;
         }
         let area = monitor.rcMonitor;
-        SetWindowLongPtrW(window, GWL_STYLE, (style & !(frame | WS_MAXIMIZE)) as isize);
+        if style & frame != 0 {
+            if !stretch {
+                return;
+            }
+            SetWindowLongPtrW(window, GWL_STYLE, (style & !(frame | WS_MAXIMIZE)) as isize);
+        } else if !(nudge
+            && outer.left == area.left
+            && outer.top == area.top
+            && outer.right == area.right
+            && outer.bottom == area.bottom)
+        {
+            return;
+        }
         SetWindowPos(
             window,
             null_mut(),
             area.left,
             area.top,
             area.right - area.left,
-            area.bottom - area.top,
+            area.bottom - area.top + i32::from(game.opengl()),
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS,
         );
     }
@@ -634,6 +655,11 @@ fn accent(game_id: &str) -> u32 {
         "rdr2" => rgb(229, 72, 77),
         "minecraft-java" => rgb(84, 214, 110),
         "brotato" => rgb(240, 182, 74),
+        "muck" => rgb(80, 200, 190),
+        "among-us" => rgb(255, 92, 108),
+        "inzoi" => rgb(168, 139, 255),
+        "cs2" => rgb(232, 196, 74),
+        "dinkum" => rgb(236, 134, 72),
         _ => rgb(120, 140, 255),
     }
 }

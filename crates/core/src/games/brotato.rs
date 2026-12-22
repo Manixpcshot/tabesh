@@ -37,6 +37,10 @@ impl Game for Brotato {
         Detection::default()
     }
 
+    fn opengl(&self) -> bool {
+        true
+    }
+
     fn manual_executables(&self) -> &'static [&'static str] {
         &[EXECUTABLE]
     }
