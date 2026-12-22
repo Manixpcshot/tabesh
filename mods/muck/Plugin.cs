@@ -90,6 +90,17 @@ namespace TabeshCheats
                 Guard(Report);
             }
             Guard(() => game.Apply(state));
+            Guard(Borderless);
+        }
+
+        // Muck starts in exclusive full screen, which Windows minimises as soon
+        // as Tabesh's menu takes the focus.
+        static void Borderless()
+        {
+            if (Screen.fullScreenMode == FullScreenMode.ExclusiveFullScreen)
+            {
+                Screen.fullScreenMode = FullScreenMode.FullScreenWindow;
+            }
         }
 
         void Guard(System.Action step)

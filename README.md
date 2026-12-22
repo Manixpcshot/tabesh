@@ -33,9 +33,12 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Has its own right-click menu for games (play, overlay, picture, customize, reset play
   time) and for the window (pages, themes, view options, full screen).
 - **Full screen with overlay**: an overlay window cannot appear over exclusive full screen,
-  so this switches GTA V, RDR2 or Minecraft to borderless in the game's own settings file
-  (backed up, and put back when switched off) and stretches a windowed game over the screen.
-  Nothing is injected.
+  and Windows minimises such a game when the cheat menu opens. So for a game with the overlay
+  or cheats on, Tabesh switches it to borderless by itself, in the game's own settings: GTA V,
+  RDR2, Minecraft and Unity games such as Muck (in the registry). It looks the same, the
+  original is kept and put back when you switch it off, and it can be turned off entirely in
+  Settings. Games are never changed while running, and games with anti-cheat not at all.
+  A windowed game can be stretched over the screen the same way. Nothing is injected.
 - **Cheats**, marked with a star in the library. Press <kbd>Alt</kbd>+<kbd>W</kbd> in the game
   for a menu over it (borderless or windowed mode), or use the game's page. Nothing reads or
   writes game memory from outside.
@@ -49,9 +52,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     cheat codes. Nothing is added to the game. In RDR2 open the cheat code box first.
 
   Switching a game's cheats off removes everything Tabesh added.
-- **Overlay in true full screen**: one button installs and starts RivaTuner Statistics
-  Server, which draws inside the game, so the overlay shows even with the game set to
-  Fullscreen. Tabesh starts it when you press Play.
+- **Overlay in true full screen**: the first time an overlay is on, Tabesh installs RivaTuner
+  Statistics Server with `winget` (Windows asks for permission; can be turned off in
+  Settings). RivaTuner draws inside the game, so the overlay and FPS show even with the game
+  set to Fullscreen. Tabesh starts it when you press Play.
 - The overlay can be dragged anywhere and styled: font, colours, width, corners, spacing,
   border, text only, custom title and ready-made looks.
 - Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,

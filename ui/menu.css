@@ -27,9 +27,7 @@ body {
   overflow: hidden;
 }
 body {
-  display: grid;
-  place-items: center;
-  background: #03040899;
+  background: transparent;
   color: var(--text);
   font:
     14px/1.6 "Segoe UI",
@@ -62,15 +60,13 @@ button:focus-visible,
 .panel {
   display: flex;
   flex-direction: column;
-  width: min(940px, 94vw);
-  height: min(660px, 90vh);
+  /* The window is made the size of the panel. */
+  width: 100vw;
+  height: 100vh;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  border-radius: 20px;
-  background: #0d0f18f5;
-  box-shadow:
-    0 30px 90px #000c,
-    0 0 60px -20px var(--accent);
+  border-radius: 18px;
+  background: #0d0f18;
 }
 header {
   display: flex;

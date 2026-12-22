@@ -240,9 +240,14 @@ function createCard(game) {
       "div",
       { className: "art" },
       h("span", { className: "status" }),
-      h("span", { className: "cheat-badge", hidden: true }),
+      // Side by side, so one never covers the other.
+      h(
+        "span",
+        { className: "chips" },
+        h("span", { className: "cheat-badge", hidden: true }),
+        h("span", { className: "hours", dir: "auto" }),
+      ),
       h("div", {}, h("h3", { dir: "auto" }), h("p", { className: "source" })),
-      h("span", { className: "hours", dir: "auto" }),
     ),
     // Covers the card; the texts stay readable one by one to screen readers.
     h("button", { type: "button", className: "open", onclick: () => openGame(game.id) }),
@@ -274,8 +279,14 @@ const CHART_DAYS = 14;
 
 function duration(seconds) {
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t("time.minutes", { m: minutes });
-  return t("time.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
+  if (minutes < 60) return t("time.minutes", { m: count(minutes) });
+  return t("time.hours", { h: count(Math.floor(minutes / 60)), m: count(minutes % 60) });
+}
+
+/** A number in the digits the dates beside it are written in. */
+function count(number) {
+  const locale = state.snapshot.preferences.language === "fa" ? "fa-IR" : "en-GB";
+  return number.toLocaleString(locale, { useGrouping: false });
 }
 
 /** The last `count` local dates, oldest first. UTC arithmetic has no DST gaps. */
@@ -372,7 +383,7 @@ function renderPlaytime() {
             h(
               "small",
               {},
-              t("time.detail", { sessions: game.played.sessions, last: lastPlayed(game) }),
+              t("time.detail", { sessions: count(game.played.sessions), last: lastPlayed(game) }),
             ),
           ),
           h("strong", {}, duration(game.played.seconds)),
@@ -645,6 +656,22 @@ function generalSection() {
       t("general.minimize"),
       switchControl("", preferences.minimize_on_launch, (on) => save({ minimize_on_launch: on })),
       t("general.minimizeHint"),
+    ),
+    row(
+      t("general.borderless"),
+      named(
+        switchControl("", preferences.auto_borderless, (on) => save({ auto_borderless: on })),
+        t("general.borderless"),
+      ),
+      t("general.borderlessHint"),
+    ),
+    row(
+      t("general.autoRtss"),
+      named(
+        switchControl("", preferences.auto_rtss, (on) => save({ auto_rtss: on })),
+        t("general.autoRtss"),
+      ),
+      t("general.autoRtssHint"),
     ),
     row(
       t("general.hotkey"),
@@ -2002,7 +2029,8 @@ window.addEventListener("pointerdown", (event) => {
 });
 for (const name of ["blur", "resize", "wheel"]) {
   window.addEventListener(name, (event) => {
-    if (!menu.contains(event.target)) closeMenu();
+    // `blur` and `resize` come from the window, which is not a node.
+    if (!(event.target instanceof Node && menu.contains(event.target))) closeMenu();
   });
 }
 menu.tabIndex = -1;

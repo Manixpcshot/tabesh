@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
+use tabesh_core::display::{Pref, Prefs};
 use tabesh_core::widgets::Metrics;
 use tabesh_core::{Hive, LaunchPlan, System};
 use windows_sys::core::BOOL;
@@ -15,7 +17,8 @@ use windows_sys::Win32::System::ProcessStatus::{
     GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS,
 };
 use windows_sys::Win32::System::Registry::{
-    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
+    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
+    REG_BINARY, REG_DWORD, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -99,6 +102,80 @@ fn shell_open(target: &[u16], directory: Option<&Path>) -> Result<(), usize> {
         Ok(())
     } else {
         Err(result)
+    }
+}
+
+/// Unity games' `PlayerPrefs`, in the current user's registry.
+pub struct RegistryPrefs;
+
+impl Prefs for RegistryPrefs {
+    fn read(&self, key: &str, name: &str) -> Option<Pref> {
+        let (key, name) = (wide(key), wide(name));
+        let (mut kind, mut size) = (0, 0u32);
+        let get = |kind: &mut u32, data: *mut c_void, size: &mut u32| {
+            // SAFETY: NUL-terminated strings; `data` is null or holds `size` bytes.
+            unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    key.as_ptr(),
+                    name.as_ptr(),
+                    // Not "DWORD or binary": together those two mean a
+                    // binary value of four bytes, and Muck's save is longer.
+                    RRF_RT_ANY,
+                    kind,
+                    data,
+                    size,
+                )
+            }
+        };
+        if get(&mut kind, null_mut(), &mut size) != ERROR_SUCCESS || size > 1 << 20 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        if get(&mut kind, data.as_mut_ptr().cast(), &mut size) != ERROR_SUCCESS {
+            return None;
+        }
+        data.truncate(size as usize);
+        match kind {
+            REG_DWORD => Some(Pref::Number(u32::from_le_bytes(data.try_into().ok()?))),
+            REG_BINARY => Some(Pref::Bytes(data)),
+            _ => None,
+        }
+    }
+
+    fn write(&self, key: &str, name: &str, value: &Pref) -> io::Result<()> {
+        let (key, name) = (wide(key), wide(name));
+        let number;
+        let (kind, data) = match value {
+            Pref::Number(value) => {
+                number = value.to_le_bytes();
+                (REG_DWORD, &number[..])
+            }
+            Pref::Bytes(bytes) => (REG_BINARY, &bytes[..]),
+        };
+        // SAFETY: NUL-terminated strings and a buffer of the stated length.
+        let status = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                name.as_ptr(),
+                kind,
+                data.as_ptr().cast(),
+                data.len() as u32,
+            )
+        };
+        if status == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(io::Error::from_raw_os_error(status as i32))
+        }
+    }
+
+    fn delete(&self, key: &str, name: &str) -> io::Result<()> {
+        let (key, name) = (wide(key), wide(name));
+        // SAFETY: NUL-terminated strings. A value already gone is fine.
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        Ok(())
     }
 }
 

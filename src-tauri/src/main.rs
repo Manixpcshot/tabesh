@@ -14,6 +14,7 @@ mod monitor;
 mod overlay;
 mod playtime;
 mod rtss;
+mod screen;
 mod sensors;
 mod settings;
 mod state;
@@ -54,7 +55,16 @@ fn main() {
             sensors::spawn(shared.clone());
             app.manage(shared.clone());
             menu::create(app.handle())?;
-            overlay::spawn(app.handle().clone(), shared);
+            overlay::spawn(app.handle().clone(), shared.clone());
+            // For games set up before this was automatic. After the first look
+            // at what is running.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                for &game in tabesh_core::catalog() {
+                    screen::prepare(&handle, game, &shared);
+                }
+            });
             Ok(())
         })
         // The hidden cheat menu must not keep Tabesh running by itself.
