@@ -19,7 +19,12 @@ const HOTKEYS = {
 };
 const ACCENTS = ["#7c8cff", "#ff7a3d", "#54d66e", "#f0b64a", "#e95ca8", "#3cc8e0"];
 /** Each game's own colour; also used by the native overlay. */
-const GAME_COLORS = { "gta-v": "#ff7a3d", "minecraft-java": "#54d66e", brotato: "#f0b64a" };
+const GAME_COLORS = {
+  "gta-v": "#ff7a3d",
+  rdr2: "#e5484d",
+  "minecraft-java": "#54d66e",
+  brotato: "#f0b64a",
+};
 
 const state = {
   snapshot: null,
@@ -28,6 +33,13 @@ const state = {
   game: "gta-v",
   /** Bumped on every change, so a snapshot requested earlier is not applied. */
   revision: 0,
+  /** A slider value that is being dragged and not saved yet. */
+  draft: null,
+  /** Games whose launcher was just asked to start them. */
+  launching: new Set(),
+  /** The newer release, if one was found. */
+  update: null,
+  updating: false,
 };
 const cards = new Map();
 let toastTimer;
@@ -77,8 +89,12 @@ async function call(command, args, game) {
 
 const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
 
-async function saveOverlay(game, change) {
+// Takes the id, not the game: every poll replaces the snapshot, so an object
+// kept from an earlier render is out of date.
+async function saveOverlay(id, change) {
   state.revision += 1;
+  state.draft = null;
+  const game = gameById(id);
   Object.assign(game.overlay, change);
   renderLibrary();
   await call("set_overlay", { id: game.id, overlay: game.overlay });
@@ -96,6 +112,27 @@ async function locate(game, folder) {
   if (!added) return;
   toast(t("game.added", { game: game.title }));
   await reload();
+}
+
+/** A launcher can take a while to show the game; do not ask it twice. */
+async function launch(id) {
+  if (state.launching.has(id)) return;
+  const game = gameById(id);
+  state.launching.add(id);
+  renderLibrary();
+  const release = () => {
+    state.launching.delete(id);
+    renderLibrary();
+  };
+  try {
+    await call("launch_game", { id }, game);
+  } catch {
+    release();
+    return;
+  }
+  setTimeout(release, 10000);
+  toast(t("game.launching", { game: game.title }));
+  if (state.snapshot.preferences.minimize_on_launch) appWindow.minimize();
 }
 
 function sourceText(game) {
@@ -150,14 +187,10 @@ function createCard(game) {
         h("button", {
           type: "button",
           className: "primary play",
-          onclick: async () => {
-            await call("launch_game", { id: game.id }, gameById(game.id));
-            toast(t("game.launching", { game: game.title }));
-            if (state.snapshot.preferences.minimize_on_launch) appWindow.minimize();
-          },
+          onclick: () => launch(game.id),
         }),
         switchControl(t("game.overlay"), false, (enabled) =>
-          saveOverlay(gameById(game.id), { enabled }),
+          saveOverlay(game.id, { enabled }),
         ),
         h(
           "button",
@@ -222,7 +255,7 @@ function updateCard(card, game) {
   card.querySelector(".source").textContent = sourceText(game);
   card.querySelector(".note").textContent = game.note ? t(`note.${game.note}`) : "";
   const play = card.querySelector(".play");
-  play.disabled = status !== "ready";
+  play.disabled = status !== "ready" || state.launching.has(game.id);
   play.textContent = status === "running" ? t("game.running") : `▶  ${t("game.play")}`;
   card.querySelector(".switch input").checked = game.overlay.enabled;
 }
@@ -420,7 +453,7 @@ function overlaySection() {
   const game = gameById(state.game);
   const overlay = game.overlay;
   const save = async (change) => {
-    await saveOverlay(game, change);
+    await saveOverlay(game.id, change);
     renderSettings();
   };
   // Sliders redraw only the preview while dragging, so they keep the pointer.
@@ -429,11 +462,11 @@ function overlaySection() {
       overlay[key],
       limits,
       (value) => {
-        overlay[key] = value;
-        state.revision += 1;
+        state.draft = { id: game.id, change: { [key]: value } };
+        gameById(game.id).overlay[key] = value;
         drawPreview();
       },
-      (value) => saveOverlay(game, { [key]: value }),
+      (value) => saveOverlay(game.id, { [key]: value }),
     );
 
   const hidden = state.snapshot.widgets.filter((id) => !overlay.widgets.includes(id));
@@ -695,8 +728,103 @@ function aboutSection() {
     h("h4", { dir: "ltr" }, "TABESH"),
     h("p", {}, t("about.version", { version: state.snapshot.version })),
     h("p", { className: "hint" }, t("about.text")),
+    row(
+      t("about.autoCheck"),
+      switchControl("", state.snapshot.preferences.check_updates, (check_updates) =>
+        savePreferences({ check_updates }),
+      ),
+      t("about.autoCheckHint"),
+    ),
+    h(
+      "div",
+      { className: "buttons" },
+      h("button", { type: "button", onclick: () => checkForUpdate(true) }, t("update.check")),
+    ),
   ];
 }
+
+// ---------- updates ----------
+
+const updateDialog = document.getElementById("update");
+
+/** Asks GitHub for a newer release. Stays quiet at startup unless there is one. */
+async function checkForUpdate(manual) {
+  let update;
+  try {
+    update = await invoke("check_update");
+  } catch (error) {
+    if (manual) toast(explain(error));
+    return;
+  }
+  if (!update) {
+    if (manual) toast(t("update.latest"));
+    return;
+  }
+  state.update = update;
+  renderUpdate();
+  if (!updateDialog.open) updateDialog.showModal();
+}
+
+function renderUpdate(error) {
+  if (!state.update) return;
+  const { version, size } = state.update;
+  const parts = [
+    h("h3", {}, t("update.title")),
+    h(
+      "p",
+      {},
+      t("update.text", {
+        version,
+        current: state.snapshot.version,
+        size: (size / 1048576).toFixed(1),
+      }),
+    ),
+    h("p", { className: "hint" }, t("update.restart")),
+    state.updating ? h("progress", { max: 100, value: 0 }) : null,
+    error ? h("p", { className: "warning", role: "alert" }, error) : null,
+    h(
+      "div",
+      { className: "buttons" },
+      h(
+        "button",
+        {
+          type: "button",
+          className: "primary",
+          disabled: state.updating,
+          onclick: installUpdate,
+        },
+        t(state.updating ? "update.downloading" : "update.now"),
+      ),
+      h(
+        "button",
+        { type: "button", disabled: state.updating, onclick: () => updateDialog.close() },
+        t("update.later"),
+      ),
+    ),
+  ];
+  // Unlike h(), replaceChildren would print a null as text.
+  updateDialog.replaceChildren(...parts.filter(Boolean));
+}
+
+/** Only ever runs from the "Update now" button. On success the app restarts. */
+async function installUpdate() {
+  state.updating = true;
+  renderUpdate();
+  try {
+    await invoke("install_update", { version: state.update.version });
+  } catch (error) {
+    state.updating = false;
+    renderUpdate(explain(error));
+  }
+}
+
+updateDialog.addEventListener("cancel", (event) => {
+  if (state.updating) event.preventDefault();
+});
+window.__TAURI__.event.listen("update-progress", ({ payload }) => {
+  const bar = updateDialog.querySelector("progress");
+  if (bar) bar.value = payload;
+});
 
 function renderSettings() {
   if (state.page !== "settings" || !state.snapshot) return;
@@ -737,6 +865,7 @@ function showPage(page) {
 }
 
 function openSettings(section, game = state.game) {
+  state.draft = null;
   state.section = section;
   state.game = game;
   showPage("settings");
@@ -752,6 +881,7 @@ async function load() {
   const snapshot = await invoke("snapshot");
   if (revision !== state.revision) return false;
   state.snapshot = snapshot;
+  if (state.draft) Object.assign(gameById(state.draft.id).overlay, state.draft.change);
   applyPreferences();
   document.getElementById("ram").textContent = snapshot.ram?.split("·")[0].trim() ?? "—";
   renderLibrary();
@@ -761,6 +891,7 @@ async function load() {
 /** Fetches fresh data after an action and redraws whatever is showing. */
 async function reload() {
   state.revision += 1;
+  state.draft = null;
   await load();
   renderSettings();
 }
@@ -770,17 +901,29 @@ async function refresh() {
     const before = locations();
     const first = !state.snapshot;
     if (await load()) {
-      if (first) showPage(state.page);
+      if (first) {
+        showPage(state.page);
+        if (state.snapshot.preferences.check_updates) checkForUpdate(false);
+      }
       else if (state.section === "games" && before !== locations()) renderSettings();
       else if (state.section === "overlay") drawPreview();
     }
-    document.body.classList.toggle("maximized", await appWindow.isMaximized());
+    await showMaximized();
   } finally {
     setTimeout(refresh, 1000);
   }
 }
 
 // ---------- window ----------
+
+/** The middle title bar button says what it will do next. */
+async function showMaximized() {
+  const maximized = await appWindow.isMaximized();
+  document.body.classList.toggle("maximized", maximized);
+  const button = document.getElementById("maximize");
+  button.title = t(maximized ? "window.restore" : "window.maximize");
+  button.setAttribute("aria-label", button.title);
+}
 
 for (const button of document.querySelectorAll("nav button")) {
   button.addEventListener("click", () => showPage(button.dataset.page));
@@ -798,7 +941,7 @@ window.addEventListener("keydown", async (event) => {
 });
 window.addEventListener("resize", async () => {
   drawPreview();
-  document.body.classList.toggle("maximized", await appWindow.isMaximized());
+  await showMaximized();
 });
 
 showPage("library");

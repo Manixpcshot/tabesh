@@ -704,3 +704,32 @@ output {
     order: -1;
   }
 }
+
+#update {
+  margin: auto;
+  width: min(420px, calc(100vw - 48px));
+  padding: 22px;
+  color: inherit;
+  background: #12141f;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 60%);
+}
+
+#update::backdrop {
+  background: rgb(4 5 10 / 65%);
+}
+
+#update h3,
+#update p {
+  margin: 0 0 10px;
+}
+
+#update progress {
+  width: 100%;
+  accent-color: var(--ui-accent);
+}
+
+#update .warning {
+  color: #f0b64a;
+}

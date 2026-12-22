@@ -4,6 +4,8 @@
 mod brotato;
 mod gta_v;
 mod minecraft;
+mod rdr2;
+mod rockstar;
 
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
 use std::path::Path;
@@ -47,7 +49,12 @@ pub struct Feature {
 }
 
 pub fn catalog() -> &'static [&'static dyn Game] {
-    &[&gta_v::GtaV, &minecraft::MinecraftJava, &brotato::Brotato]
+    &[
+        &gta_v::GtaV,
+        &rdr2::Rdr2,
+        &minecraft::MinecraftJava,
+        &brotato::Brotato,
+    ]
 }
 
 pub fn find_game(id: &str) -> Option<&'static dyn Game> {

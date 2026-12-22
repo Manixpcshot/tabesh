@@ -158,7 +158,6 @@ fn apply_preferences(window: HWND) {
             unsafe { SetTimer(window, TIMER, interval, None) };
         }
         if local.hotkey != Some(preferences.hotkey) {
-            local.hotkey = Some(preferences.hotkey);
             HIDDEN.store(false, Ordering::Relaxed);
             let key = match preferences.hotkey {
                 Hotkey::Off => None,
@@ -166,14 +165,16 @@ fn apply_preferences(window: HWND) {
                 Hotkey::CtrlAltO => Some((MOD_CONTROL | MOD_ALT, u32::from(b'O'))),
                 Hotkey::CtrlShiftF10 => Some((MOD_CONTROL | MOD_SHIFT, u32::from(VK_F10))),
             };
-            // SAFETY: the id is ours; registration failing (key taken by
-            // another program) only leaves the hotkey inactive.
-            unsafe {
+            // SAFETY: the id is ours.
+            let registered = unsafe {
                 UnregisterHotKey(window, HOTKEY);
-                if let Some((modifiers, key)) = key {
-                    RegisterHotKey(window, HOTKEY, modifiers | MOD_NOREPEAT, key);
-                }
-            }
+                key.is_none_or(|(modifiers, key)| {
+                    RegisterHotKey(window, HOTKEY, modifiers | MOD_NOREPEAT, key) != 0
+                })
+            };
+            // The keys may be taken, e.g. by the copy of Tabesh that is closing
+            // after an update; try again on the next tick.
+            local.hotkey = registered.then_some(preferences.hotkey);
         }
     });
 }
@@ -344,6 +345,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 fn accent(game_id: &str) -> u32 {
     match game_id {
         "gta-v" => rgb(255, 122, 61),
+        "rdr2" => rgb(229, 72, 77),
         "minecraft-java" => rgb(84, 214, 110),
         "brotato" => rgb(240, 182, 74),
         _ => rgb(120, 140, 255),
