@@ -1,0 +1,58 @@
+# Tests, builds and smoke-tests the two Windows downloads. Shared by CI and Release.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test core
+        run: cargo test --locked -p tabesh-core
+
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Build portable and installer
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $config = Join-Path $env:RUNNER_TEMP "version.json"
+          @{ version = $env:VERSION } | ConvertTo-Json | Set-Content $config
+          npx --yes @tauri-apps/cli@2 build --config $config -- --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/tabesh.exe dist/Tabesh-portable.exe
+          Copy-Item "target/release/bundle/nsis/Tabesh_$($env:VERSION)_x64-setup.exe" dist/Tabesh-setup.exe
+
+      - name: Smoke test on a fake game library
+        timeout-minutes: 8
+        run: ./scripts/smoke-test.ps1 -Portable dist/Tabesh-portable.exe -Setup dist/Tabesh-setup.exe
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: smoke-screenshots
+          path: smoke/*.png
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabesh-windows
+          path: dist/*.exe
+          if-no-files-found: error
