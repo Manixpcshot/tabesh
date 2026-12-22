@@ -322,3 +322,6 @@ if ($canUpdate) {
         Stop-Running $installed
     }
 }
+# Shown on the run's summary page, so a skipped update is not mistaken for a tested one.
+if ($canUpdate) { Write-Host "::notice::Self-update tested: portable and installed copies went from $built to $latest." }
+else { Write-Host "::notice::Self-update not exercised: this build ($built) is not older than $latest." }
