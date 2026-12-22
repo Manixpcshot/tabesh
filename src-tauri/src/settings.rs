@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
+use tabesh_core::display::Previous;
 use tabesh_core::overlay::Anchor;
 use tabesh_core::widgets::find_widget;
 
@@ -15,6 +16,8 @@ pub struct Settings {
     pub overlays: BTreeMap<String, OverlaySettings>,
     /// How each game's page and card look, keyed by game id.
     pub pages: BTreeMap<String, PageSettings>,
+    /// Games kept borderless, with the original values of their settings files.
+    pub fill_screen: BTreeMap<String, Previous>,
     /// Game locations chosen by hand, keyed by game id.
     pub game_paths: BTreeMap<String, PathBuf>,
 }
@@ -137,7 +140,39 @@ pub struct OverlaySettings {
     pub layout: Layout,
     /// Visible widget ids, top to bottom.
     pub widgets: Vec<String>,
+    /// A spot chosen by dragging, in thousandths across and down; replaces the
+    /// corner and margins.
+    pub free: Option<[u16; 2]>,
+    /// Width of the panel layout, in unscaled pixels.
+    pub width: u16,
+    /// Corner rounding, in unscaled pixels.
+    pub radius: u8,
+    /// Space between readings.
+    pub spacing: u8,
+    /// One of [`FONTS`].
+    pub font: String,
+    /// `#rrggbb`.
+    pub text_color: String,
+    pub label_color: String,
+    /// Off leaves only the text over the game.
+    pub show_background: bool,
+    /// The accent line down the left side.
+    pub show_stripe: bool,
+    pub border: bool,
+    /// Shown instead of "TABESH · game".
+    pub title: Option<String>,
 }
+
+/// Fonts that come with Windows.
+pub const FONTS: [&str; 7] = [
+    "Segoe UI",
+    "Bahnschrift",
+    "Consolas",
+    "Arial",
+    "Tahoma",
+    "Verdana",
+    "Impact",
+];
 
 impl Default for OverlaySettings {
     fn default() -> Self {
@@ -154,6 +189,17 @@ impl Default for OverlaySettings {
             show_bars: true,
             layout: Layout::Panel,
             widgets: ["fps", "cpu", "gpu", "ram"].map(String::from).to_vec(),
+            free: None,
+            width: 250,
+            radius: 8,
+            spacing: 6,
+            font: FONTS[0].into(),
+            text_color: "#f0f3fc".into(),
+            label_color: "#969eb4".into(),
+            show_background: true,
+            show_stripe: true,
+            border: false,
+            title: None,
         }
     }
 }
@@ -163,8 +209,20 @@ impl OverlaySettings {
     pub fn sanitize(&mut self) {
         self.margin_x = self.margin_x.min(400);
         self.margin_y = self.margin_y.min(400);
-        self.scale = self.scale.clamp(70, 200);
-        self.opacity = self.opacity.clamp(30, 100);
+        self.scale = self.scale.clamp(50, 300);
+        self.opacity = self.opacity.clamp(10, 100);
+        self.free = self.free.map(|spot| spot.map(|part| part.min(1000)));
+        self.width = self.width.clamp(180, 460);
+        self.radius = self.radius.min(24);
+        self.spacing = self.spacing.min(20);
+        if !FONTS.contains(&self.font.as_str()) {
+            self.font = FONTS[0].into();
+        }
+        self.title = self
+            .title
+            .take()
+            .map(|title| title.trim().chars().take(40).collect::<String>())
+            .filter(|title| !title.is_empty());
         let mut seen = Vec::new();
         self.widgets.retain(|id| {
             let keep = find_widget(id).is_some() && !seen.contains(id);

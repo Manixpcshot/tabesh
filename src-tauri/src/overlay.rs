@@ -2,7 +2,8 @@
 //!
 //! It is an ordinary topmost, click-through window that never takes focus.
 //! Nothing is injected into the game, so it works with windowed and borderless
-//! modes (not exclusive fullscreen) and does not interact with anti-cheat.
+//! modes (not exclusive fullscreen) and does not interact with anti-cheat. A
+//! game can be kept borderless so that it works there too (see [`fill_screen`]).
 //! A global hotkey hides and shows it.
 
 use crate::rtss;
@@ -15,7 +16,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use tabesh_core::overlay::{place, Rect};
+use tabesh_core::overlay::{place, place_free, Rect};
 use tabesh_core::widgets::{find_widget, Reading};
 use tabesh_core::{catalog, find_game, Game};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -30,15 +31,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 const TIMER: usize = 1;
 const HOTKEY: i32 = 1;
 /// Unscaled (96 DPI, 100% size) measurements.
-const WIDTH: i32 = 250;
 const PADDING: i32 = 14;
 const HEADER: i32 = 22;
 const ROW: i32 = 24;
 const BAR: i32 = 14;
-const GAP: i32 = 6;
 /// The strip layout: row height and the space between readings.
 const STRIP: i32 = 26;
-const SPACING: i32 = 16;
+const SPACING: i32 = 10;
+/// Painted where nothing should show while there is no background.
+const SEE_THROUGH: u32 = rgb(1, 2, 3);
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// Set by the hotkey.
@@ -50,7 +51,15 @@ struct Frame {
     /// `None` when the title is switched off.
     title: Option<String>,
     accent: u32,
-    background: u32,
+    /// `None` leaves only the text.
+    background: Option<u32>,
+    text: u32,
+    label: u32,
+    font: String,
+    radius: i32,
+    spacing: i32,
+    show_stripe: bool,
+    border: bool,
     show_bars: bool,
     readings: Vec<Reading>,
     /// Left and top of each reading in the strip layout, in pixels; empty for
@@ -243,8 +252,63 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
     (rect.width > 0 && rect.height > 0).then_some((game, settings, rect, window))
 }
 
+/// Stretches a windowed game over its screen without a frame, for the games the
+/// user asked it for. It then looks like full screen and the overlay shows.
+fn fill_screen(shared: &Shared) {
+    // SAFETY: no preconditions; a null or stale handle fails the calls below.
+    let window = unsafe { GetForegroundWindow() };
+    let pid = windows::window_pid(window);
+    let wanted = {
+        let games = shared.games();
+        catalog().iter().any(|g| {
+            games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)) && shared.fills_screen(g.id())
+        })
+    };
+    if !wanted {
+        return;
+    }
+    // SAFETY: the out-pointers are valid; only the window's frame and place are
+    // changed, and a hung window is left alone so this thread cannot hang too.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        let frame = WS_CAPTION | WS_THICKFRAME;
+        let mut client = RECT::default();
+        if style & frame == 0
+            || IsIconic(window) != 0
+            || IsHungAppWindow(window) != 0
+            || GetClientRect(window, &mut client) == 0
+            // Not a message box or splash screen.
+            || client.right < 600
+            || client.bottom < 400
+        {
+            return;
+        }
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+            &mut monitor,
+        ) == 0
+        {
+            return;
+        }
+        let area = monitor.rcMonitor;
+        SetWindowLongPtrW(window, GWL_STYLE, (style & !(frame | WS_MAXIMIZE)) as isize);
+        SetWindowPos(
+            window,
+            null_mut(),
+            area.left,
+            area.top,
+            area.right - area.left,
+            area.bottom - area.top,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS,
+        );
+    }
+}
+
 fn update(window: HWND) {
     let Some(shared) = SHARED.get() else { return };
+    fill_screen(shared);
     let visible = target(shared).and_then(|(game, settings, rect, game_window)| {
         let mut metrics = shared.metrics();
         metrics.time = windows::metrics().time;
@@ -286,6 +350,7 @@ fn update(window: HWND) {
     let scale = monitor_scale(game_window) * f32::from(settings.scale) / 100.0;
     let px = |value: i32| (value as f32 * scale).round() as i32;
     let title = settings.show_title.then(|| match settings.layout {
+        _ if settings.title.is_some() => settings.title.clone().unwrap_or_default(),
         Layout::Panel => {
             let name = shared.page_settings(game.id()).name;
             format!("TABESH  ·  {}", name.as_deref().unwrap_or(game.title()))
@@ -301,14 +366,20 @@ fn update(window: HWND) {
             let header = if title.is_some() { HEADER } else { 0 };
             let rows: i32 = readings
                 .iter()
-                .map(|r| row_height(r, settings.show_bars) + GAP)
+                .map(|r| row_height(r, settings.show_bars) + i32::from(settings.spacing))
                 .sum();
-            let height = PADDING * 2 + header + rows - GAP;
-            ((px(WIDTH), px(height)), Vec::new())
+            let height = PADDING * 2 + header + rows - i32::from(settings.spacing);
+            ((px(i32::from(settings.width)), px(height)), Vec::new())
         }
-        Layout::Bar => strip(window, scale, title.as_deref(), &readings, rect.width - margin.0),
+        Layout::Bar => {
+            let room = rect.width - margin.0;
+            strip(window, scale, &settings, title.as_deref(), &readings, room)
+        }
     };
-    let panel = place(rect, size, settings.corner, margin);
+    let panel = match settings.free {
+        Some([x, y]) => place_free(rect, size, (x, y)),
+        None => place(rect, size, settings.corner, margin),
+    };
 
     FRAME.with_borrow_mut(|frame| {
         *frame = Frame {
@@ -318,7 +389,16 @@ fn update(window: HWND) {
                 .as_deref()
                 .and_then(color)
                 .unwrap_or_else(|| accent(game.id())),
-            background: color(&settings.background).unwrap_or_else(|| rgb(12, 14, 22)),
+            background: settings
+                .show_background
+                .then(|| color(&settings.background).unwrap_or_else(|| rgb(12, 14, 22))),
+            text: color(&settings.text_color).unwrap_or_else(|| rgb(240, 243, 252)),
+            label: color(&settings.label_color).unwrap_or_else(|| rgb(150, 158, 180)),
+            font: settings.font.clone(),
+            radius: px(i32::from(settings.radius)),
+            spacing: i32::from(settings.spacing),
+            show_stripe: settings.show_stripe,
+            border: settings.border,
             show_bars: settings.show_bars,
             readings,
             cells,
@@ -330,8 +410,14 @@ fn update(window: HWND) {
     // system once SetWindowRgn succeeds.
     unsafe {
         let alpha = (u32::from(settings.opacity) * 255 / 100) as u8;
-        SetLayeredWindowAttributes(window, 0, alpha, LWA_ALPHA);
-        let region = CreateRoundRectRgn(0, 0, panel.width + 1, panel.height + 1, px(16), px(16));
+        let flags = if settings.show_background {
+            LWA_ALPHA
+        } else {
+            LWA_ALPHA | LWA_COLORKEY
+        };
+        SetLayeredWindowAttributes(window, SEE_THROUGH, alpha, flags);
+        let round = px(i32::from(settings.radius) * 2);
+        let region = CreateRoundRectRgn(0, 0, panel.width + 1, panel.height + 1, round, round);
         SetWindowRgn(window, region, 1);
         // Re-asserting topmost every tick keeps us above borderless games.
         SetWindowPos(
@@ -367,16 +453,18 @@ fn plain_text(readings: &[Reading]) -> String {
 fn strip(
     window: HWND,
     scale: f32,
+    settings: &OverlaySettings,
     title: Option<&str>,
     readings: &[Reading],
     limit: i32,
 ) -> ((i32, i32), Vec<(i32, i32)>) {
     let px = |value: i32| (value as f32 * scale).round() as i32;
+    let spacing = SPACING + i32::from(settings.spacing);
     // SAFETY: the device context is released and the fonts deleted below.
     unsafe {
         let dc = GetDC(window);
-        let small = font(scale, 11, FW_BOLD);
-        let large = font(scale, 14, FW_SEMIBOLD);
+        let small = font(scale, 11, FW_BOLD, &settings.font);
+        let large = font(scale, 14, FW_SEMIBOLD, &settings.font);
         let original = SelectObject(dc, small);
         let width = |font: HFONT, text: &str| {
             let text: Vec<u16> = text.encode_utf16().collect();
@@ -388,7 +476,7 @@ fn strip(
 
         let mut left = px(PADDING);
         if let Some(title) = title {
-            left += width(small, title) + px(SPACING);
+            left += width(small, title) + px(spacing);
         }
         let start = left;
         let (mut top, mut widest) = (px(6), 0);
@@ -401,8 +489,8 @@ fn strip(
                     top += px(STRIP);
                 }
                 let position = (left, top);
-                left += cell + px(SPACING);
-                widest = widest.max(left - px(SPACING) + px(PADDING));
+                left += cell + px(spacing);
+                widest = widest.max(left - px(spacing) + px(PADDING));
                 position
             })
             .collect();
@@ -415,9 +503,9 @@ fn strip(
     }
 }
 
-fn font(scale: f32, size: i32, weight: u32) -> HFONT {
+fn font(scale: f32, size: i32, weight: u32, face: &str) -> HFONT {
     let height = -(size as f32 * scale).round() as i32;
-    let face = wide("Segoe UI");
+    let face = wide(face);
     // SAFETY: `face` is NUL-terminated; the caller deletes the font.
     unsafe {
         CreateFontW(
@@ -432,7 +520,8 @@ fn font(scale: f32, size: i32, weight: u32) -> HFONT {
             DEFAULT_CHARSET as _,
             OUT_DEFAULT_PRECIS as _,
             CLIP_DEFAULT_PRECIS as _,
-            CLEARTYPE_QUALITY as _,
+            // ClearType would leave coloured fringes around see-through text.
+            ANTIALIASED_QUALITY as _,
             0,
             face.as_ptr(),
         )
@@ -511,14 +600,20 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
     };
     let text = |content: &str, mut area: RECT, color: u32, format: u32| unsafe {
         let content = wide(content);
+        let format = format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
+        // Without a background a shadow keeps the text readable.
+        if frame.background.is_none() {
+            let mut shadow = RECT {
+                left: area.left + 1,
+                top: area.top + 1,
+                right: area.right + 1,
+                bottom: area.bottom + 1,
+            };
+            SetTextColor(dc, 0);
+            DrawTextW(dc, content.as_ptr(), -1, &mut shadow, format);
+        }
         SetTextColor(dc, color);
-        DrawTextW(
-            dc,
-            content.as_ptr(),
-            -1,
-            &mut area,
-            format | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
-        );
+        DrawTextW(dc, content.as_ptr(), -1, &mut area, format);
     };
     let row = |top: i32, height: i32| RECT {
         left: px(PADDING),
@@ -527,17 +622,30 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
         bottom: px(top + height),
     };
 
-    fill(client, frame.background);
-    fill(
-        RECT {
-            right: px(4),
-            ..client
-        },
-        frame.accent,
-    );
+    fill(client, frame.background.unwrap_or(SEE_THROUGH));
+    if frame.show_stripe {
+        fill(
+            RECT {
+                right: px(4),
+                ..client
+            },
+            frame.accent,
+        );
+    }
+    if frame.border {
+        // SAFETY: the region and brush are ours and deleted here.
+        unsafe {
+            let round = frame.radius * 2;
+            let region = CreateRoundRectRgn(0, 0, client.right + 1, client.bottom + 1, round, round);
+            let brush = CreateSolidBrush(frame.accent);
+            FrameRgn(dc, region, brush, px(2), px(2));
+            DeleteObject(brush);
+            DeleteObject(region);
+        }
+    }
 
-    let small = font(frame.scale, 11, FW_BOLD);
-    let large = font(frame.scale, 14, FW_SEMIBOLD);
+    let small = font(frame.scale, 11, FW_BOLD, &frame.font);
+    let large = font(frame.scale, 14, FW_SEMIBOLD, &frame.font);
     unsafe {
         SetBkMode(dc, TRANSPARENT as _);
         let original = SelectObject(dc, small);
@@ -554,13 +662,13 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
             }
             for (reading, &(left, top)) in frame.readings.iter().zip(&frame.cells) {
                 SelectObject(dc, small);
-                text(reading.label, cell(left, top), rgb(150, 158, 180), DT_LEFT);
+                text(reading.label, cell(left, top), frame.label, DT_LEFT);
                 let mut size = SIZE { cx: 0, cy: 0 };
                 let label: Vec<u16> = reading.label.encode_utf16().collect();
                 GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32, &mut size);
                 SelectObject(dc, large);
                 let value = cell(left + size.cx + px(6), top);
-                text(&reading.value, value, rgb(240, 243, 252), DT_LEFT);
+                text(&reading.value, value, frame.text, DT_LEFT);
             }
         } else if let Some(title) = &frame.title {
             text(title, row(PADDING - 4, HEADER), frame.accent, DT_LEFT);
@@ -574,9 +682,9 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
         };
         for reading in rows {
             SelectObject(dc, small);
-            text(reading.label, row(top, ROW), rgb(150, 158, 180), DT_LEFT);
+            text(reading.label, row(top, ROW), frame.label, DT_LEFT);
             SelectObject(dc, large);
-            text(&reading.value, row(top, ROW), rgb(240, 243, 252), DT_RIGHT);
+            text(&reading.value, row(top, ROW), frame.text, DT_RIGHT);
             if let Some(ratio) = reading.ratio.filter(|_| frame.show_bars) {
                 let track = row(top + ROW + 4, 6);
                 fill(track, rgb(38, 43, 60));
@@ -589,7 +697,7 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
                     frame.accent,
                 );
             }
-            top += row_height(reading, frame.show_bars) + GAP;
+            top += row_height(reading, frame.show_bars) + frame.spacing;
         }
 
         SelectObject(dc, original);

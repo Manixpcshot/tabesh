@@ -583,6 +583,12 @@ function switchControl(label, checked, onchange) {
   );
 }
 
+/** Names a switch that has no text of its own, for screen readers. */
+function named(control, label) {
+  control.querySelector("input").setAttribute("aria-label", label);
+  return control;
+}
+
 function row(label, control, hint) {
   return h(
     "div",
@@ -890,12 +896,44 @@ function overlaySection() {
       (value) => saveOverlay(game.id, { [key]: value }),
     );
 
+  const color = (key, colors) =>
+    row(
+      t(`overlay.${key}`),
+      swatches(colors, overlay[key], (value) => save({ [key]: value })),
+    );
+  const toggle = (label, key) =>
+    row(
+      t(label),
+      switchControl("", overlay[key], (on) => save({ [key]: on })),
+    );
+
   const controls = h(
     "div",
     { className: "controls" },
     row(
       t("overlay.enabled"),
       switchControl("", overlay.enabled, (enabled) => save({ enabled })),
+    ),
+    // Brotato's own full screen is already borderless.
+    game.id === "brotato"
+      ? null
+      : row(
+          t("fill.title"),
+          named(
+            switchControl("", game.fill_screen, (on) => setFillScreen(game.id, on)),
+            t("fill.title"),
+          ),
+          t("fill.hint"),
+        ),
+    row(
+      t("overlay.preset"),
+      h(
+        "div",
+        { className: "buttons" },
+        Object.entries(PRESETS).map(([name, preset]) =>
+          h("button", { type: "button", onclick: () => save(preset) }, t(`preset.${name}`)),
+        ),
+      ),
     ),
     row(
       t("overlay.layout"),
@@ -916,16 +954,31 @@ function overlaySection() {
             "data-anchor": anchor,
             title: t(`anchor.${anchor}`),
             "aria-label": t(`anchor.${anchor}`),
-            "aria-pressed": String(anchor === overlay.corner),
-            onclick: () => save({ corner: anchor }),
+            "aria-pressed": String(!overlay.free && anchor === overlay.corner),
+            onclick: () => save({ corner: anchor, free: null }),
           }),
         ),
       ),
     ),
-    row(t("overlay.marginX"), range("margin_x", { min: 0, max: 200, step: 4, unit: " px" })),
-    row(t("overlay.marginY"), range("margin_y", { min: 0, max: 200, step: 4, unit: " px" })),
-    row(t("overlay.scale"), range("scale", { min: 70, max: 200, step: 5, unit: "%" })),
-    row(t("overlay.opacity"), range("opacity", { min: 30, max: 100, step: 5, unit: "%" })),
+    row(t("overlay.marginX"), range("margin_x", { min: 0, max: 400, step: 4, unit: " px" })),
+    row(t("overlay.marginY"), range("margin_y", { min: 0, max: 400, step: 4, unit: " px" })),
+    row(t("overlay.scale"), range("scale", { min: 50, max: 300, step: 5, unit: "%" })),
+    row(t("overlay.opacity"), range("opacity", { min: 10, max: 100, step: 5, unit: "%" })),
+    overlay.layout === "panel"
+      ? row(t("overlay.width"), range("width", { min: 180, max: 460, step: 10, unit: " px" }))
+      : null,
+    row(t("overlay.spacing"), range("spacing", { min: 0, max: 20, step: 1, unit: " px" })),
+    row(t("overlay.radius"), range("radius", { min: 0, max: 24, step: 1, unit: " px" })),
+    row(
+      t("overlay.font"),
+      select(
+        FONTS.map((font) => [font, font]),
+        overlay.font,
+        (font) => save({ font }),
+      ),
+    ),
+    color("text_color", TEXT_COLORS),
+    color("label_color", LABEL_COLORS),
     row(
       t("overlay.accent"),
       swatches(
@@ -944,20 +997,28 @@ function overlaySection() {
         ),
       ),
     ),
-    row(
-      t("overlay.background"),
-      swatches(["#0c0e16", "#000000", "#14213d", "#2a1033"], overlay.background, (background) =>
-        save({ background }),
-      ),
-    ),
-    row(
-      t("overlay.title"),
-      switchControl("", overlay.show_title, (show_title) => save({ show_title })),
-    ),
-    row(
-      t("overlay.bars"),
-      switchControl("", overlay.show_bars, (show_bars) => save({ show_bars })),
-    ),
+    toggle("overlay.showBackground", "show_background"),
+    overlay.show_background
+      ? color("background", ["#0c0e16", "#000000", "#14213d", "#2a1033"])
+      : null,
+    toggle("overlay.stripe", "show_stripe"),
+    toggle("overlay.border", "border"),
+    toggle("overlay.title", "show_title"),
+    overlay.show_title
+      ? row(
+          t("overlay.titleText"),
+          h("input", {
+            type: "text",
+            dir: "auto",
+            maxLength: 40,
+            value: overlay.title ?? "",
+            placeholder: "TABESH",
+            "aria-label": t("overlay.titleText"),
+            onchange: (e) => save({ title: e.target.value.trim() || null }),
+          }),
+        )
+      : null,
+    toggle("overlay.bars", "show_bars"),
     h("h4", {}, t("overlay.widgets")),
     h("p", { className: "hint" }, t("overlay.widgetsHint")),
     orderList(
@@ -972,11 +1033,15 @@ function overlaySection() {
     "div",
     { className: "preview" },
     h("h4", {}, t("overlay.live")),
-    h(
-      "div",
-      { className: "screen", dir: "ltr", style: `--art: ${artOf(game)}` },
-      h("div", { className: "stage" }, h("div", { className: "hud" })),
+    draggable(
+      h(
+        "div",
+        { className: "screen", dir: "ltr", style: `--art: ${artOf(game)}` },
+        h("div", { className: "stage" }, h("div", { className: "hud" })),
+      ),
+      game.id,
     ),
+    h("p", { className: "hint" }, t("overlay.dragHint")),
     h("p", { className: "hint" }, t("overlay.modeHint")),
     h(
       "div",
@@ -1057,6 +1122,62 @@ function orderList(all, selected, label, save) {
   );
 }
 
+const FONTS = ["Segoe UI", "Bahnschrift", "Consolas", "Arial", "Tahoma", "Verdana", "Impact"];
+const TEXT_COLORS = ["#f0f3fc", "#ffd166", "#7cf29c", "#6ee7ff", "#ff8fab"];
+const LABEL_COLORS = ["#969eb4", "#f0f3fc", "#ffb347", "#54d66e", "#4aa8ff"];
+/** Whole looks to start from; each one sets every setting it depends on. */
+const PRESETS = {
+  classic: { layout: "panel", show_background: true, show_stripe: true, show_title: true, show_bars: true, border: false, radius: 8, spacing: 6, opacity: 85, widgets: ["fps", "cpu", "gpu", "ram"] },
+  fps: { layout: "bar", show_background: false, show_stripe: false, show_title: false, show_bars: false, border: false, radius: 0, spacing: 6, opacity: 100, widgets: ["fps"] },
+  strip: { layout: "bar", show_background: true, show_stripe: true, show_title: false, show_bars: false, border: false, radius: 8, spacing: 4, opacity: 75, widgets: ["fps", "frametime", "cpu", "gpu", "clock"] },
+  full: { layout: "panel", show_background: true, show_stripe: false, show_title: true, show_bars: true, border: true, radius: 14, spacing: 4, opacity: 90, widgets: ["fps", "low", "frametime", "cpu", "gpu", "vram", "ram", "session", "clock"] },
+};
+
+/** "Full screen with overlay": the game's own settings file is switched. */
+async function setFillScreen(id, on) {
+  const game = gameById(id);
+  const edited = await call("set_fill_screen", { id, on }, game).catch(() => null);
+  if (edited !== null && on) toast(t(edited ? "fill.done" : "fill.manual", { game: nameOf(game) }));
+  await reload();
+  renderGame();
+}
+
+/** Lets the overlay be dragged anywhere on the preview. */
+function draggable(screen, id) {
+  const spot = (event) => {
+    const stage = screen.getBoundingClientRect();
+    const hud = screen.querySelector(".hud").getBoundingClientRect();
+    const along = (pointer, size, room) =>
+      Math.round(Math.min(Math.max((pointer - size / 2) / (room - size || 1), 0), 1) * 1000);
+    return [
+      along(event.clientX - stage.left, hud.width, stage.width),
+      along(event.clientY - stage.top, hud.height, stage.height),
+    ];
+  };
+  let dragging = false;
+  const move = (event) => {
+    if (!dragging) return;
+    const free = spot(event);
+    state.draft = { id, part: "overlay", change: { free } };
+    gameById(id).overlay.free = free;
+    drawPreview();
+  };
+  screen.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    dragging = true;
+    screen.setPointerCapture(event.pointerId);
+    move(event);
+  });
+  screen.addEventListener("pointermove", move);
+  screen.addEventListener("pointerup", async () => {
+    if (!dragging) return;
+    dragging = false;
+    await saveOverlay(id, { free: gameById(id).overlay.free });
+    renderGame();
+  });
+  return screen;
+}
+
 /** Mirrors the native overlay (src-tauri/src/overlay.rs) on a 1280×720 stage. */
 function drawPreview() {
   const screen = document.querySelector(".screen");
@@ -1085,11 +1206,20 @@ function drawPreview() {
   hud.classList.toggle("bar", bar);
   hud.style.maxWidth = bar ? `${(1280 - overlay.margin_x) / (overlay.scale / 100)}px` : "";
   hud.style.setProperty("--hud", overlay.accent ?? GAME_COLORS[game.id] ?? "#788cff");
-  hud.style.background = overlay.background;
+  hud.style.background = overlay.show_background ? overlay.background : "transparent";
+  hud.style.textShadow = overlay.show_background ? "none" : "1px 1px #000";
+  hud.style.fontFamily = `"${overlay.font}", sans-serif`;
+  hud.style.borderRadius = `${overlay.radius}px`;
+  hud.style.borderInlineStartColor = overlay.show_stripe ? "" : "transparent";
+  hud.style.boxShadow = overlay.border ? "inset 0 0 0 2px var(--hud)" : "none";
+  hud.style.width = bar ? "" : `${overlay.width}px`;
+  hud.style.gap = bar ? `2px ${10 + overlay.spacing}px` : `${overlay.spacing}px`;
+  hud.style.setProperty("--hud-text", overlay.text_color);
+  hud.style.setProperty("--hud-label", overlay.label_color);
   hud.style.opacity = overlay.opacity / 100;
   hud.replaceChildren(
     ...(overlay.show_title
-      ? [h("header", {}, bar ? "TABESH" : `TABESH  ·  ${nameOf(game)}`)]
+      ? [h("header", {}, overlay.title ?? (bar ? "TABESH" : `TABESH  ·  ${nameOf(game)}`))]
       : []),
     ...overlay.widgets.map((id) => {
       const [label, value, ratio] = samples[id];
@@ -1108,12 +1238,18 @@ function drawPreview() {
   const zoom = overlay.scale / 100;
   const width = hud.offsetWidth * zoom;
   const height = hud.offsetHeight * zoom;
-  const x = {
-    left: overlay.margin_x,
-    center: (1280 - width) / 2,
-    right: 1280 - width - overlay.margin_x,
-  }[horizontal];
-  const y = vertical === "top" ? overlay.margin_y : 720 - height - overlay.margin_y;
+  const x = overlay.free
+    ? (Math.max(1280 - width, 0) * overlay.free[0]) / 1000
+    : {
+        left: overlay.margin_x,
+        center: (1280 - width) / 2,
+        right: 1280 - width - overlay.margin_x,
+      }[horizontal];
+  const y = overlay.free
+    ? (Math.max(720 - height, 0) * overlay.free[1]) / 1000
+    : vertical === "top"
+      ? overlay.margin_y
+      : 720 - height - overlay.margin_y;
   hud.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
   screen.querySelector(".stage").style.transform = `scale(${screen.clientWidth / 1280})`;
 }
@@ -1729,6 +1865,12 @@ function gameMenu(id) {
       checked: game.overlay.enabled,
     }),
     item(t("game.customize"), () => openGame(id, "overlay")),
+    id === "brotato"
+      ? null
+      : item(t("fill.title"), () => setFillScreen(id, !gameById(id).fill_screen), {
+          checked: game.fill_screen,
+          disabled: game.status === "running",
+        }),
     divider(),
     item(t("menu.picture"), () => picture("pick_art")),
     game.page.art ? item(t("page.builtIn"), () => picture("clear_art")) : null,

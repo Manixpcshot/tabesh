@@ -858,6 +858,9 @@ output {
 }
 .screen {
   position: relative;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -900,9 +903,10 @@ output {
   justify-content: space-between;
 }
 .hud p span {
-  color: #969eb4;
+  color: var(--hud-label);
 }
 .hud p b {
+  color: var(--hud-text);
   font-size: 14px;
   white-space: pre;
 }

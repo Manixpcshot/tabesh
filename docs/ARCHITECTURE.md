@@ -10,6 +10,7 @@ crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested
   src/frames.rs    FPS and 1% low from frame timestamps.
   src/art.rs       The user's own game pictures, as `data:` URLs.
   src/overlay.rs   Where the panel sits on the game window.
+  src/display.rs   Switches a game's own settings to borderless, and back.
 src-tauri/         The Windows app.
   src/monitor.rs   Background scan: installed? running?
   src/playtime.rs  Time played per game (playtime.json).
