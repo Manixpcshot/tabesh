@@ -6,7 +6,18 @@ const SECTIONS = ["general", "appearance", "games", "about"];
 const TABS = ["overview", "overlay", "cheats", "customize"];
 /** The blocks of a game's overview; `PageSettings::BLOCKS` in settings.rs. */
 const BLOCKS = ["overlay", "system", "tools", "location"];
-const THEMES = ["night", "black", "navy", "plum"];
+/** Window, panel and line colours, and the accent that suits them. */
+const THEMES = {
+  night: ["#07080d", "#10121c", "#23273a", "#7c8cff"],
+  black: ["#000000", "#0b0b0e", "#222228", "#3cc8e0"],
+  navy: ["#07101f", "#0e1a30", "#213355", "#4da3ff"],
+  plum: ["#120a18", "#1d1127", "#3a2449", "#c77dff"],
+  forest: ["#06100b", "#0e1c15", "#1f3a2b", "#54d66e"],
+  ember: ["#130906", "#21100b", "#432317", "#ff7a3d"],
+  rose: ["#150a10", "#241019", "#47202f", "#ff6b9d"],
+  daylight: ["#eef0f6", "#ffffff", "#d4d8e6", "#4f5fe0"],
+};
+const BACKDROPS = ["glow", "aurora", "grid", "none"];
 const ANCHORS = [
   "top-left",
   "top-center",
@@ -95,6 +106,36 @@ async function call(command, args, game) {
   }
 }
 
+/** Whether text on this `#rrggbb` colour should be dark. */
+function isLight(color) {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 140;
+}
+
+function themeColors(preferences) {
+  if (preferences.theme !== "custom") return THEMES[preferences.theme] ?? THEMES.night;
+  const { custom_background: background, custom_panel: panel } = preferences;
+  const line = `color-mix(in srgb, ${panel}, ${isLight(panel) ? "#000" : "#fff"} 12%)`;
+  return [background, panel, line, preferences.accent];
+}
+
+/** Colours, background and shapes of the whole window. */
+function applyTheme(preferences) {
+  const root = document.documentElement;
+  const [background, panel, line] = themeColors(preferences);
+  root.style.setProperty("--bg", background);
+  root.style.setProperty("--panel-solid", panel);
+  root.style.setProperty("--line", line);
+  root.classList.toggle("light", isLight(background));
+  root.classList.toggle("glass", preferences.glass);
+  root.dataset.backdrop = preferences.backdrop;
+  root.dataset.corners = preferences.corners;
+  const picture = preferences.wallpaper && state.art.get("wallpaper");
+  root.style.setProperty("--wallpaper", picture ? `url("${picture}")` : "none");
+  root.style.setProperty("--wallpaper-dim", picture ? `${preferences.wallpaper_dim}%` : "0%");
+  for (const page of document.querySelectorAll(".page")) page.style.zoom = preferences.zoom / 100;
+}
+
 const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
 const nameOf = (game) => game.page.name ?? game.title;
 const colorOf = (game) => game.page.accent ?? GAME_COLORS[game.id] ?? "var(--ui-accent)";
@@ -130,6 +171,7 @@ async function savePage(id, change) {
 
 async function savePreferences(change) {
   state.revision += 1;
+  state.draft = null;
   Object.assign(state.snapshot.preferences, change);
   applyPreferences();
   renderSystem();
@@ -179,9 +221,7 @@ function applyPreferences() {
   root.style.setProperty("--ui-accent", preferences.accent);
   root.classList.toggle("compact", preferences.card_size === "compact");
   root.classList.toggle("calm", preferences.reduce_motion);
-  root.dataset.theme = preferences.theme;
-  root.dataset.corners = preferences.corners;
-  for (const page of document.querySelectorAll(".page")) page.style.zoom = preferences.zoom / 100;
+  applyTheme(preferences);
   if (appliedLanguage === preferences.language) return;
   appliedLanguage = preferences.language;
   root.lang = preferences.language;
@@ -555,24 +595,113 @@ function generalSection() {
   ];
 }
 
+function themeCard(name, [background, panel, line, accent], preferences, onpick) {
+  return h(
+    "button",
+    {
+      type: "button",
+      className: "theme",
+      "aria-pressed": String(preferences.theme === name),
+      style: `--t-bg: ${background}; --t-panel: ${panel}; --t-line: ${line}; --t-accent: ${accent}`,
+      onclick: onpick,
+    },
+    h("span", { className: "sample" }, h("i", {}), h("i", {}), h("i", {})),
+    h("span", {}, t(`theme.${name}`)),
+  );
+}
+
 function appearanceSection() {
   const preferences = state.snapshot.preferences;
   const save = async (change) => {
     await savePreferences(change);
     renderSettings();
   };
+  // Colour wells and sliders redraw only the window while they are being used.
+  const live = (change) => {
+    Object.assign(preferences, change);
+    // Polls must not undo a choice that is not saved yet.
+    state.draft = { part: "preferences", change };
+    applyTheme(preferences);
+  };
+  const colorRow = (key) =>
+    row(
+      t(`appearance.${key}`),
+      h("input", {
+        type: "color",
+        value: preferences[key],
+        "aria-label": t(`appearance.${key}`),
+        oninput: (e) => live({ [key]: e.target.value }),
+        onchange: (e) => save({ [key]: e.target.value }),
+      }),
+    );
+  const wallpaper = async (command) => {
+    if ((await call(command, { id: "wallpaper" })) === false) return;
+    state.art.delete("wallpaper");
+    await reload();
+  };
+  const custom = [
+    preferences.custom_background,
+    preferences.custom_panel,
+    preferences.custom_panel,
+    preferences.accent,
+  ];
+
   return [
+    h("h4", {}, t("appearance.theme")),
+    h(
+      "div",
+      { className: "themes" },
+      Object.entries(THEMES).map(([name, colors]) =>
+        themeCard(name, colors, preferences, () => save({ theme: name, accent: colors[3] })),
+      ),
+      themeCard("custom", custom, preferences, () => save({ theme: "custom" })),
+    ),
+    preferences.theme === "custom"
+      ? [colorRow("custom_background"), colorRow("custom_panel")]
+      : null,
     row(
       t("appearance.accent"),
       swatches(ACCENTS, preferences.accent, (accent) => save({ accent })),
     ),
     row(
-      t("appearance.theme"),
+      t("appearance.backdrop"),
       segmented(
-        THEMES.map((value) => [value, t(`theme.${value}`)]),
-        preferences.theme,
-        (theme) => save({ theme }),
+        BACKDROPS.map((value) => [value, t(`backdrop.${value}`)]),
+        preferences.backdrop,
+        (backdrop) => save({ backdrop }),
       ),
+    ),
+    row(
+      t("appearance.wallpaper"),
+      h(
+        "div",
+        { className: "buttons" },
+        h("button", { type: "button", onclick: () => wallpaper("pick_art") }, t("page.choose")),
+        preferences.wallpaper
+          ? h(
+              "button",
+              { type: "button", onclick: () => wallpaper("clear_art") },
+              t("appearance.noWallpaper"),
+            )
+          : null,
+      ),
+      t("page.pictureHint"),
+    ),
+    preferences.wallpaper
+      ? row(
+          t("appearance.wallpaperDim"),
+          slider(
+            preferences.wallpaper_dim,
+            { min: 0, max: 95, step: 5, unit: "%" },
+            (wallpaper_dim) => live({ wallpaper_dim }),
+            (wallpaper_dim) => save({ wallpaper_dim }),
+          ),
+        )
+      : null,
+    row(
+      t("appearance.glass"),
+      switchControl("", preferences.glass, (glass) => save({ glass })),
+      t("appearance.glassHint"),
     ),
     row(
       t("appearance.corners"),
@@ -1024,9 +1153,9 @@ function customizeTab(game) {
       h(
         "div",
         { className: "buttons" },
-        h("button", { type: "button", onclick: () => art("pick_game_art") }, t("page.choose")),
+        h("button", { type: "button", onclick: () => art("pick_art") }, t("page.choose")),
         page.art
-          ? h("button", { type: "button", onclick: () => art("clear_game_art") }, t("page.builtIn"))
+          ? h("button", { type: "button", onclick: () => art("clear_art") }, t("page.builtIn"))
           : null,
       ),
       t("page.pictureHint"),
@@ -1256,6 +1385,10 @@ function renderUpdate(error) {
         { type: "button", disabled: state.updating, onclick: () => updateDialog.close() },
         t("update.later"),
       ),
+      // A way out if updating itself keeps failing.
+      error
+        ? h("button", { type: "button", onclick: () => call("open_downloads") }, t("update.manual"))
+        : null,
     ),
   ];
   // Unlike h(), replaceChildren would print a null as text.
@@ -1267,7 +1400,7 @@ async function installUpdate() {
   state.updating = true;
   renderUpdate();
   try {
-    await invoke("install_update", { version: state.update.version });
+    await invoke("install_update");
   } catch (error) {
     state.updating = false;
     renderUpdate(explain(error));
@@ -1305,7 +1438,9 @@ function renderSettings() {
   );
   const panel = document.querySelector("#settings .panel");
   const scroll = panel.scrollTop;
-  panel.replaceChildren(h("h2", {}, t(`settings.${state.section}`)), ...sections[state.section]());
+  // Unlike h(), replaceChildren would print a null or an array as text.
+  const content = sections[state.section]().flat().filter(Boolean);
+  panel.replaceChildren(h("h2", {}, t(`settings.${state.section}`)), ...content);
   panel.scrollTop = scroll;
 }
 
@@ -1338,12 +1473,21 @@ async function load() {
   if (revision !== state.revision) return false;
   state.snapshot = snapshot;
   const { draft } = state;
-  if (draft) Object.assign(gameById(draft.id)[draft.part], draft.change);
+  if (draft) {
+    const target =
+      draft.part === "preferences" ? snapshot.preferences : gameById(draft.id)[draft.part];
+    Object.assign(target, draft.change);
+  }
   applyPreferences();
+  if (!snapshot.preferences.wallpaper) state.art.delete("wallpaper");
+  else if (!state.art.has("wallpaper")) {
+    state.art.set("wallpaper", await invoke("art_url", { id: "wallpaper" }));
+    applyTheme(snapshot.preferences);
+  }
   for (const game of snapshot.games) {
     if (!game.page.art) state.art.delete(game.id);
     else if (!state.art.has(game.id)) {
-      state.art.set(game.id, await invoke("game_art", { id: game.id }));
+      state.art.set(game.id, await invoke("art_url", { id: game.id }));
     }
   }
   const { ram_used, ram_total } = snapshot.stats;

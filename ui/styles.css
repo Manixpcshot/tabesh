@@ -12,7 +12,8 @@
 :root {
   color-scheme: dark;
   --bg: #07080d;
-  --panel: #10121c;
+  --panel-solid: #10121c;
+  --panel: var(--panel-solid);
   --raised: #171a28;
   --line: #23273a;
   --text: #eef0f8;
@@ -20,24 +21,49 @@
   --ui-accent: #7c8cff;
   --accent: var(--ui-accent);
   --radius: 18px;
+  --wallpaper: none;
+  --wallpaper-dim: 0%;
+  --backdrop: none;
 }
-:root[data-theme="black"] {
-  --bg: #000;
-  --panel: #0b0b0e;
-  --raised: #141418;
-  --line: #222228;
+:root.light {
+  color-scheme: light;
+  --text: #161925;
+  --muted: #555d76;
+  --raised: #ffffff;
 }
-:root[data-theme="navy"] {
-  --bg: #07101f;
-  --panel: #0e1a30;
-  --raised: #14233f;
-  --line: #213355;
+:root.glass body {
+  --panel: color-mix(in srgb, var(--panel-solid) 58%, transparent);
 }
-:root[data-theme="plum"] {
-  --bg: #120a18;
-  --panel: #1d1127;
-  --raised: #291836;
-  --line: #3a2449;
+:root.glass :is(.card, .tile, .block, .location) {
+  backdrop-filter: blur(14px);
+}
+:root[data-backdrop="glow"] {
+  --backdrop: radial-gradient(
+    900px 420px at 85% -10%,
+    color-mix(in srgb, var(--ui-accent) 16%, transparent),
+    transparent 70%
+  );
+}
+:root[data-backdrop="aurora"] {
+  --backdrop:
+    radial-gradient(
+      70% 55% at 10% 0%,
+      color-mix(in srgb, var(--ui-accent) 30%, transparent),
+      transparent
+    ),
+    radial-gradient(60% 60% at 100% 35%, #3cc8e02b, transparent),
+    radial-gradient(70% 50% at 45% 110%, #e95ca826, transparent);
+}
+:root[data-backdrop="grid"] {
+  --backdrop:
+    linear-gradient(color-mix(in srgb, var(--ui-accent) 9%, transparent) 1px, transparent 1px) 0 0 /
+      36px 36px,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--ui-accent) 9%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / 36px 36px;
 }
 :root[data-corners="sharp"] {
   --radius: 3px;
@@ -62,12 +88,14 @@ body {
 body {
   display: flex;
   flex-direction: column;
+  /* Decoration, then the theme colour veiling the user's picture. */
   background:
-    radial-gradient(
-      900px 420px at 85% -10%,
-      color-mix(in srgb, var(--ui-accent) 16%, transparent),
-      transparent 70%
+    var(--backdrop),
+    linear-gradient(
+      color-mix(in srgb, var(--bg) var(--wallpaper-dim), transparent),
+      color-mix(in srgb, var(--bg) var(--wallpaper-dim), transparent)
     ),
+    var(--wallpaper) center / cover,
     var(--bg);
   color: var(--text);
   font: 14px/1.7 "Vazirmatn", "Segoe UI", sans-serif;
@@ -80,7 +108,7 @@ input[type="text"] {
   cursor: pointer;
   border: 1px solid var(--line);
   border-radius: calc(var(--radius) * 0.6);
-  background: #ffffff08;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
   color: inherit;
   font: inherit;
   padding: 5px 14px;
@@ -90,7 +118,7 @@ input[type="text"] {
   cursor: text;
 }
 select option {
-  background: var(--panel);
+  background: var(--panel-solid);
 }
 button:hover:enabled {
   border-color: #3a405c;
@@ -179,7 +207,7 @@ nav button[aria-pressed="true"] {
   place-items: center;
 }
 .window-controls button:hover {
-  background: #ffffff14;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 .window-controls #close:hover {
   background: #e5484d;
@@ -237,7 +265,7 @@ nav button[aria-pressed="true"] {
 #library h2 small {
   padding: 0 9px;
   border-radius: 99px;
-  background: #ffffff10;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   color: var(--muted);
 }
 .loading,
@@ -282,24 +310,43 @@ nav button[aria-pressed="true"] {
 .art {
   container-type: inline-size;
   position: relative;
+  isolation: isolate;
+  overflow: hidden;
   height: 300px;
   display: flex;
   align-items: flex-end;
   padding: 14px 18px;
   direction: ltr;
-  background:
-    linear-gradient(transparent 45%, var(--panel)),
-    var(--art) center / cover,
-    linear-gradient(135deg, #252a4a, #10121c);
 }
 .compact .art {
   height: 180px;
+}
+.art::before,
+.art::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+}
+.art::before {
+  background:
+    var(--art) center / cover,
+    linear-gradient(135deg, #252a4a, #10121c);
+  transition: scale 0.4s;
+}
+.art::after {
+  background: linear-gradient(transparent 45%, #07080de0);
+}
+.card:hover .art::before,
+.card:focus-within .art::before {
+  scale: 1.07;
 }
 .card[data-status="not_installed"] .art {
   filter: grayscale(0.85) brightness(0.65);
 }
 .art > div {
   width: 100%;
+  color: #eef0f8;
 }
 .art h3 {
   font: 700 34px/1.1 "Rajdhani", sans-serif;
@@ -420,6 +467,10 @@ nav button[aria-pressed="true"] {
   z-index: -1;
   inset: 0;
   background: linear-gradient(transparent 45%, #07080de6);
+}
+.hero :is(.back, h1),
+.status {
+  color: #eef0f8;
 }
 .hero .back {
   position: absolute;
@@ -560,7 +611,7 @@ nav button[aria-pressed="true"] {
   margin-top: auto;
   overflow: hidden;
   border-radius: 99px;
-  background: #ffffff10;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .tile s {
   display: block;
@@ -607,7 +658,7 @@ nav button[aria-pressed="true"] {
   height: 22px;
   flex: none;
   border-radius: 99px;
-  background: #ffffff1c;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
   transition: background 0.2s;
 }
 .track::after {
@@ -932,7 +983,54 @@ output {
   opacity: 1;
 }
 
-.calm * {
+.themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  padding: 8px 0 12px;
+}
+.theme {
+  display: grid;
+  gap: 6px;
+  padding: 7px;
+}
+.theme[aria-pressed="true"] {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 1px var(--ui-accent);
+}
+/* A small picture of the launcher in that theme. */
+.sample {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: end;
+  gap: 5px;
+  height: 62px;
+  padding: 7px;
+  border-radius: calc(var(--radius) * 0.4);
+  background: var(--t-bg);
+}
+.sample i {
+  height: 30px;
+  border: 1px solid var(--t-line);
+  border-radius: 4px;
+  background: var(--t-panel);
+}
+.sample i:first-child {
+  height: 40px;
+  border-bottom: 5px solid var(--t-accent);
+}
+.page:not([hidden]) {
+  animation: arrive 0.25s ease-out;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+.calm *,
+.calm *::before {
   animation: none !important;
   transition: none !important;
 }
@@ -956,7 +1054,7 @@ output {
   width: min(420px, calc(100vw - 48px));
   padding: 22px;
   color: inherit;
-  background: #12141f;
+  background: var(--panel-solid);
   border: 1px solid rgb(255 255 255 / 12%);
   border-radius: 16px;
   box-shadow: 0 24px 60px rgb(0 0 0 / 60%);

@@ -189,16 +189,39 @@ pub fn reset_page(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), Stri
 /// Large enough for a 4K wallpaper.
 const MAX_ART: u64 = 12 << 20;
 
-/// Lets the user choose a picture for a game and keeps a copy, so the original
-/// may move. Returns `false` if they cancel.
+/// The picture behind the whole launcher; game pictures go by the game's id.
+const WALLPAPER: &str = "wallpaper";
+
+fn art_target(id: &str) -> Result<&'static str, String> {
+    if id == WALLPAPER {
+        Ok(WALLPAPER)
+    } else {
+        Ok(known_game(id)?.id())
+    }
+}
+
+/// Records whether the user's own picture is in use.
+fn set_art(shared: &Shared, target: &'static str, used: bool) -> Result<(), String> {
+    if target == WALLPAPER {
+        return saved(shared.update_settings(|s| s.preferences.wallpaper = used));
+    }
+    let mut page = shared.page_settings(target);
+    page.art = used;
+    saved(shared.update_settings(|s| {
+        s.pages.insert(target.into(), page);
+    }))
+}
+
+/// Lets the user choose a picture and keeps a copy, so the original may move.
+/// Returns `false` if they cancel.
 #[tauri::command]
-pub async fn pick_game_art(
+pub async fn pick_art(
     id: String,
     app: AppHandle,
     window: WebviewWindow,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<bool, String> {
-    let game = known_game(&id)?;
+    let target = art_target(&id)?;
     let picked = app
         .dialog()
         .file()
@@ -214,43 +237,38 @@ pub async fn pick_game_art(
     }
     let bytes = fs::read(&source).map_err(|_| "image_invalid")?;
     art::mime(&bytes).ok_or("image_invalid")?;
-    let target = shared.art_path(game.id());
+    let copy = shared.art_path(target);
     saved(
-        target
-            .parent()
+        copy.parent()
             .map_or(Ok(()), fs::create_dir_all)
-            .and_then(|()| fs::write(&target, bytes)),
+            .and_then(|()| fs::write(&copy, bytes)),
     )?;
-    let mut page = shared.page_settings(game.id());
-    page.art = true;
-    saved(shared.update_settings(|s| {
-        s.pages.insert(game.id().into(), page);
-    }))?;
+    set_art(&shared, target, true)?;
     Ok(true)
 }
 
 #[tauri::command]
-pub fn clear_game_art(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
-    let game = known_game(&id)?;
-    let _ = fs::remove_file(shared.art_path(game.id()));
-    let mut page = shared.page_settings(game.id());
-    page.art = false;
-    saved(shared.update_settings(|s| {
-        s.pages.insert(game.id().into(), page);
-    }))
+pub fn clear_art(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let target = art_target(&id)?;
+    let _ = fs::remove_file(shared.art_path(target));
+    set_art(&shared, target, false)
 }
 
 #[tauri::command]
-pub fn game_art(id: String, shared: State<'_, Arc<Shared>>) -> Option<String> {
-    let game = find_game(&id)?;
-    art::data_url(&fs::read(shared.art_path(game.id())).ok()?)
+pub fn art_url(id: String, shared: State<'_, Arc<Shared>>) -> Option<String> {
+    let target = art_target(&id).ok()?;
+    art::data_url(&fs::read(shared.art_path(target)).ok()?)
 }
 
 #[tauri::command]
 pub fn set_preferences(
-    preferences: Preferences,
+    mut preferences: Preferences,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
+    preferences.wallpaper_dim = preferences.wallpaper_dim.min(95);
+    preferences.zoom = preferences.zoom.clamp(80, 150);
+    // Only picking or removing a picture changes this.
+    preferences.wallpaper = shared.preferences().wallpaper;
     saved(shared.update_settings(|s| s.preferences = preferences))
 }
 

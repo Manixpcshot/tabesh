@@ -25,7 +25,9 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Shows each game as a picture card; clicking it opens the game's page with **Play**,
   the overlay editor, a **Cheats** section (coming soon) and **Customize**: name, accent,
   your own picture, its height, darkening and blur, the Play button's place, and which
-  sections appear in what order. Themes, corners and interface size are under Settings.
+  sections appear in what order. **Settings → Appearance**
+  has eight themes plus your own colours, background effects, your own background picture,
+  glass cards, corners and interface size.
 - Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,
   RAM cache, the game's memory, network speed, session time and clock. Choose the
   widgets and their order, a panel or a one-line bar, position, margins, size, opacity,

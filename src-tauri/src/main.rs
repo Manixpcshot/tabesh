@@ -51,12 +51,13 @@ fn main() {
             commands::clear_game_path,
             updater::check_update,
             updater::install_update,
+            updater::open_downloads,
             commands::allow_fps,
             commands::set_page,
             commands::reset_page,
-            commands::pick_game_art,
-            commands::clear_game_art,
-            commands::game_art,
+            commands::pick_art,
+            commands::clear_art,
+            commands::art_url,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")

@@ -301,6 +301,11 @@ try {
     }
     Save-Screenshot 'game-customize'
     Invoke-Button 'Settings'
+    Invoke-Button 'Appearance'
+    Invoke-Button 'Forest'
+    Wait-Until 'the theme is saved' {
+        (Get-Content "$config\settings.json" -Raw | ConvertFrom-Json).preferences.theme -eq 'forest'
+    }
     Start-Sleep 1
     Save-Screenshot 'settings'
     Invoke-Button 'Restore'
