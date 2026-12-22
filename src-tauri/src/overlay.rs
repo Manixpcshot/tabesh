@@ -286,7 +286,10 @@ fn update(window: HWND) {
     let scale = monitor_scale(game_window) * f32::from(settings.scale) / 100.0;
     let px = |value: i32| (value as f32 * scale).round() as i32;
     let title = settings.show_title.then(|| match settings.layout {
-        Layout::Panel => format!("TABESH  ·  {}", game.title()),
+        Layout::Panel => {
+            let name = shared.page_settings(game.id()).name;
+            format!("TABESH  ·  {}", name.as_deref().unwrap_or(game.title()))
+        }
         Layout::Bar => "TABESH".to_string(),
     });
     let margin = (

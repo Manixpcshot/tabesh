@@ -13,6 +13,8 @@ pub struct Settings {
     pub preferences: Preferences,
     /// Per-game overlay preferences, keyed by game id.
     pub overlays: BTreeMap<String, OverlaySettings>,
+    /// How each game's page and card look, keyed by game id.
+    pub pages: BTreeMap<String, PageSettings>,
     /// Game locations chosen by hand, keyed by game id.
     pub game_paths: BTreeMap<String, PathBuf>,
 }
@@ -39,6 +41,12 @@ pub struct Preferences {
     pub show_dashboard: bool,
     /// Who draws the in-game overlay.
     pub renderer: Renderer,
+    /// Window colours: `night`, `black`, `navy` or `plum`.
+    pub theme: String,
+    /// `sharp`, `soft` or `round`.
+    pub corners: String,
+    /// Size of the whole interface, in percent.
+    pub zoom: u16,
 }
 
 impl Default for Preferences {
@@ -54,6 +62,9 @@ impl Default for Preferences {
             check_updates: true,
             show_dashboard: true,
             renderer: Renderer::Auto,
+            theme: "night".into(),
+            corners: "round".into(),
+            zoom: 100,
         }
     }
 }
@@ -140,6 +151,83 @@ impl OverlaySettings {
         let mut seen = Vec::new();
         self.widgets.retain(|id| {
             let keep = find_widget(id).is_some() && !seen.contains(id);
+            seen.push(id.clone());
+            keep
+        });
+    }
+}
+
+/// The height of the picture at the top of a game's page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Banner {
+    Small,
+    Medium,
+    #[default]
+    Large,
+}
+
+/// Where the Play button sits under the picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// The blocks of a game page's overview, in the default order.
+pub const BLOCKS: [&str; 4] = ["overlay", "system", "tools", "location"];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PageSettings {
+    /// Shown instead of the game's title.
+    pub name: Option<String>,
+    /// `#rrggbb`; `None` uses the game's colour.
+    pub accent: Option<String>,
+    pub banner: Banner,
+    /// How much the picture is darkened, in percent.
+    pub dim: u8,
+    /// Blur of the picture, in pixels.
+    pub blur: u8,
+    pub show_title: bool,
+    pub align: Align,
+    /// Visible blocks, top to bottom.
+    pub blocks: Vec<String>,
+    /// Whether the user's own picture replaces the built-in one.
+    pub art: bool,
+}
+
+impl Default for PageSettings {
+    fn default() -> Self {
+        Self {
+            name: None,
+            accent: None,
+            banner: Banner::Large,
+            dim: 20,
+            blur: 0,
+            show_title: true,
+            align: Align::Start,
+            blocks: BLOCKS.map(String::from).to_vec(),
+            art: false,
+        }
+    }
+}
+
+impl PageSettings {
+    pub fn sanitize(&mut self) {
+        self.name = self
+            .name
+            .take()
+            .map(|name| name.trim().chars().take(60).collect::<String>())
+            .filter(|name| !name.is_empty());
+        self.dim = self.dim.min(90);
+        self.blur = self.blur.min(20);
+        let mut seen = Vec::new();
+        self.blocks.retain(|id| {
+            let keep = BLOCKS.contains(&id.as_str()) && !seen.contains(id);
             seen.push(id.clone());
             keep
         });

@@ -8,6 +8,7 @@ crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested
   src/stores.rs    Steam and Epic install records, shared between games.
   src/widgets.rs   Overlay widgets and the readings they use.
   src/frames.rs    FPS and 1% low from frame timestamps.
+  src/art.rs       The user's own game pictures, as `data:` URLs.
   src/overlay.rs   Where the panel sits on the game window.
 src-tauri/         The Windows app.
   src/monitor.rs   Background scan: installed? running?
@@ -31,8 +32,10 @@ scripts/           End-to-end smoke test run by CI on the built executables.
 2. Add card art as `ui/assets/<id>.jpg` and its colour to `GAME_COLORS` in `ui/app.js`
    and `accent()` in `src-tauri/src/overlay.rs`.
 
-The card, launch button, manual location, overlay toggle and settings come from the
-catalog.
+The card and the game's page (launch button, manual location, overlay editor and
+customization) come from the catalog. Page choices are `PageSettings` in
+`src-tauri/src/settings.rs`; a new overview block goes there (`BLOCKS`) and in `OVERVIEW`
+in `ui/app.js`.
 
 ## Add a widget
 

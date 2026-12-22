@@ -1,12 +1,14 @@
 //! The API the web UI calls. Errors are codes that the UI translates.
 
 use crate::sensors::Stats;
-use crate::settings::{OverlaySettings, Preferences};
+use crate::settings::{OverlaySettings, PageSettings, Preferences};
 use crate::state::Shared;
 use crate::windows;
 use serde::Serialize;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tabesh_core::art;
 use tabesh_core::widgets::widgets;
 use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
 use tauri::{AppHandle, State, WebviewWindow};
@@ -32,6 +34,7 @@ struct GameView {
     manual_path: Option<PathBuf>,
     executables: &'static [&'static str],
     overlay: OverlaySettings,
+    page: PageSettings,
     features: Vec<FeatureView>,
 }
 
@@ -63,6 +66,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 manual_path: shared.game_path(game.id()),
                 executables: game.manual_executables(),
                 overlay: shared.overlay_settings(game.id()),
+                page: shared.page_settings(game.id()),
                 features: game
                     .features()
                     .iter()
@@ -155,6 +159,91 @@ pub fn apply_overlay_to_all(id: String, shared: State<'_, Arc<Shared>>) -> Resul
 pub fn preview_overlay(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     shared.start_preview(known_game(&id)?.id());
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_page(
+    id: String,
+    mut page: PageSettings,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<(), String> {
+    let game = known_game(&id)?;
+    page.sanitize();
+    // Only picking or removing a picture changes this.
+    page.art = shared.page_settings(game.id()).art;
+    saved(shared.update_settings(|s| {
+        s.pages.insert(game.id().into(), page);
+    }))
+}
+
+/// The default page, picture included.
+#[tauri::command]
+pub fn reset_page(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let game = known_game(&id)?;
+    let _ = fs::remove_file(shared.art_path(game.id()));
+    saved(shared.update_settings(|s| {
+        s.pages.remove(game.id());
+    }))
+}
+
+/// Large enough for a 4K wallpaper.
+const MAX_ART: u64 = 12 << 20;
+
+/// Lets the user choose a picture for a game and keeps a copy, so the original
+/// may move. Returns `false` if they cancel.
+#[tauri::command]
+pub async fn pick_game_art(
+    id: String,
+    app: AppHandle,
+    window: WebviewWindow,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<bool, String> {
+    let game = known_game(&id)?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("Picture", &["png", "jpg", "jpeg", "webp"])
+        .blocking_pick_file();
+    let Some(picked) = picked else {
+        return Ok(false);
+    };
+    let source = picked.into_path().map_err(|_| "image_invalid")?;
+    if fs::metadata(&source).map_err(|_| "image_invalid")?.len() > MAX_ART {
+        return Err("image_too_big".into());
+    }
+    let bytes = fs::read(&source).map_err(|_| "image_invalid")?;
+    art::mime(&bytes).ok_or("image_invalid")?;
+    let target = shared.art_path(game.id());
+    saved(
+        target
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::write(&target, bytes)),
+    )?;
+    let mut page = shared.page_settings(game.id());
+    page.art = true;
+    saved(shared.update_settings(|s| {
+        s.pages.insert(game.id().into(), page);
+    }))?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn clear_game_art(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let game = known_game(&id)?;
+    let _ = fs::remove_file(shared.art_path(game.id()));
+    let mut page = shared.page_settings(game.id());
+    page.art = false;
+    saved(shared.update_settings(|s| {
+        s.pages.insert(game.id().into(), page);
+    }))
+}
+
+#[tauri::command]
+pub fn game_art(id: String, shared: State<'_, Arc<Shared>>) -> Option<String> {
+    let game = find_game(&id)?;
+    art::data_url(&fs::read(shared.art_path(game.id())).ok()?)
 }
 
 #[tauri::command]

@@ -2,7 +2,11 @@
 const { invoke } = window.__TAURI__.core;
 const appWindow = window.__TAURI__.window.getCurrentWindow();
 
-const SECTIONS = ["general", "appearance", "overlay", "games", "about"];
+const SECTIONS = ["general", "appearance", "games", "about"];
+const TABS = ["overview", "overlay", "cheats", "customize"];
+/** The blocks of a game's overview; `PageSettings::BLOCKS` in settings.rs. */
+const BLOCKS = ["overlay", "system", "tools", "location"];
+const THEMES = ["night", "black", "navy", "plum"];
 const ANCHORS = [
   "top-left",
   "top-center",
@@ -30,7 +34,11 @@ const state = {
   snapshot: null,
   page: "library",
   section: "general",
+  /** The game whose page is open, and the tab on it. */
   game: "gta-v",
+  tab: "overview",
+  /** The user's own pictures, as `data:` URLs, by game id. */
+  art: new Map(),
   /** Bumped on every change, so a snapshot requested earlier is not applied. */
   revision: 0,
   /** A slider value that is being dragged and not saved yet. */
@@ -88,6 +96,16 @@ async function call(command, args, game) {
 }
 
 const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
+const nameOf = (game) => game.page.name ?? game.title;
+const colorOf = (game) => game.page.accent ?? GAME_COLORS[game.id] ?? "var(--ui-accent)";
+const artOf = (game) =>
+  `url("${(game.page.art && state.art.get(game.id)) || `assets/${game.id}.jpg`}")`;
+
+/** Gives an element the game's colour and picture. */
+function dress(element, game) {
+  element.style.setProperty("--accent", colorOf(game));
+  element.style.setProperty("--art", artOf(game));
+}
 
 // Takes the id, not the game: every poll replaces the snapshot, so an object
 // kept from an earlier render is out of date.
@@ -96,8 +114,18 @@ async function saveOverlay(id, change) {
   state.draft = null;
   const game = gameById(id);
   Object.assign(game.overlay, change);
-  renderLibrary();
+  updateGamePage();
   await call("set_overlay", { id: game.id, overlay: game.overlay });
+}
+
+async function savePage(id, change) {
+  state.revision += 1;
+  state.draft = null;
+  const game = gameById(id);
+  Object.assign(game.page, change);
+  renderLibrary();
+  updateGamePage();
+  await call("set_page", { id, page: game.page });
 }
 
 async function savePreferences(change) {
@@ -111,7 +139,7 @@ async function savePreferences(change) {
 async function locate(game, folder) {
   const added = await call("pick_game_path", { id: game.id, folder }, game);
   if (!added) return;
-  toast(t("game.added", { game: game.title }));
+  toast(t("game.added", { game: nameOf(game) }));
   await reload();
 }
 
@@ -120,10 +148,10 @@ async function launch(id) {
   if (state.launching.has(id)) return;
   const game = gameById(id);
   state.launching.add(id);
-  renderLibrary();
+  updateGamePage();
   const release = () => {
     state.launching.delete(id);
-    renderLibrary();
+    updateGamePage();
   };
   try {
     await call("launch_game", { id }, game);
@@ -132,7 +160,7 @@ async function launch(id) {
     return;
   }
   setTimeout(release, 10000);
-  toast(t("game.launching", { game: game.title }));
+  toast(t("game.launching", { game: nameOf(game) }));
   if (state.snapshot.preferences.minimize_on_launch) appWindow.minimize();
 }
 
@@ -151,6 +179,9 @@ function applyPreferences() {
   root.style.setProperty("--ui-accent", preferences.accent);
   root.classList.toggle("compact", preferences.card_size === "compact");
   root.classList.toggle("calm", preferences.reduce_motion);
+  root.dataset.theme = preferences.theme;
+  root.dataset.corners = preferences.corners;
+  for (const page of document.querySelectorAll(".page")) page.style.zoom = preferences.zoom / 100;
   if (appliedLanguage === preferences.language) return;
   appliedLanguage = preferences.language;
   root.lang = preferences.language;
@@ -176,89 +207,23 @@ function createCard(game) {
       "div",
       { className: "art" },
       h("span", { className: "status" }),
-      h("div", {}, h("h3", { dir: "ltr" }, game.title), h("p", { className: "source" })),
+      h("div", {}, h("h3", { dir: "auto" }), h("p", { className: "source" })),
     ),
-    h(
-      "div",
-      { className: "body" },
-      h("p", { className: "note" }),
-      h(
-        "div",
-        { className: "actions when-installed" },
-        h("button", {
-          type: "button",
-          className: "primary play",
-          onclick: () => launch(game.id),
-        }),
-        switchControl(t("game.overlay"), false, (enabled) =>
-          saveOverlay(game.id, { enabled }),
-        ),
-        h(
-          "button",
-          {
-            type: "button",
-            className: "icon",
-            title: t("game.customize"),
-            "aria-label": t("game.customize"),
-            onclick: () => openSettings("overlay", game.id),
-          },
-          "⚙",
-        ),
-      ),
-      h(
-        "div",
-        { className: "actions when-missing" },
-        h(
-          "button",
-          {
-            type: "button",
-            className: "primary locate",
-            onclick: () => card.classList.add("locating"),
-          },
-          t("game.locate"),
-        ),
-        h(
-          "button",
-          { type: "button", className: "choice", onclick: () => locate(gameById(game.id), true) },
-          t("game.folder"),
-        ),
-        h(
-          "button",
-          { type: "button", className: "choice", onclick: () => locate(gameById(game.id), false) },
-          t("game.file"),
-        ),
-      ),
-      h(
-        "ul",
-        { className: "features" },
-        game.features.map((feature) =>
-          h(
-            "li",
-            { title: t("feature.single") },
-            t(`feature.${feature.kind}`) + (feature.available ? "" : ` · ${t("feature.soon")}`),
-          ),
-        ),
-      ),
-    ),
+    // Covers the card; the texts stay readable one by one to screen readers.
+    h("button", { type: "button", className: "open", onclick: () => openGame(game.id) }),
   );
   card.dataset.game = game.id;
-  card.style.setProperty("--accent", GAME_COLORS[game.id] ?? "var(--ui-accent)");
-  card.style.setProperty("--art", `url("assets/${game.id}.jpg")`);
   return card;
 }
 
 function updateCard(card, game) {
   const status = game.status ?? "scanning";
-  const installed = status === "ready" || status === "running";
   card.dataset.status = status;
-  if (installed) card.classList.remove("locating");
+  dress(card, game);
   card.querySelector(".status").textContent = t(`status.${status}`);
+  card.querySelector("h3").textContent = nameOf(game);
   card.querySelector(".source").textContent = sourceText(game);
-  card.querySelector(".note").textContent = game.note ? t(`note.${game.note}`) : "";
-  const play = card.querySelector(".play");
-  play.disabled = status !== "ready" || state.launching.has(game.id);
-  play.textContent = status === "running" ? t("game.running") : `▶  ${t("game.play")}`;
-  card.querySelector(".switch input").checked = game.overlay.enabled;
+  card.querySelector(".open").setAttribute("aria-label", t("game.open", { game: nameOf(game) }));
 }
 
 // ---------- this PC ----------
@@ -362,6 +327,25 @@ function notices(stats, preferences) {
   return list;
 }
 
+function updateTiles(container, stats) {
+  for (const spec of TILES) {
+    const tile = container.querySelector(`[data-tile="${spec.id}"]`);
+    tile.querySelector("h3").textContent = t(`system.tile.${spec.id}`);
+    tile.querySelector("b").textContent = spec.value(stats);
+    const detail = tile.querySelector("p");
+    detail.textContent = spec.detail(stats);
+    detail.title = detail.textContent;
+    if (spec.history === undefined) {
+      const level = spec.level?.(stats);
+      tile.querySelector("i").hidden = level === undefined;
+      tile.querySelector("s").style.width = `${Math.min(level ?? 0, 1) * 100}%`;
+    } else {
+      const points = stats.history.map((sample) => sample[spec.history]);
+      tile.querySelector("polyline").setAttribute("points", graph(points, spec.id !== "fps"));
+    }
+  }
+}
+
 let shownNotices;
 
 function renderSystem() {
@@ -380,23 +364,7 @@ function renderSystem() {
     );
   }
 
-  for (const spec of TILES) {
-    const tile = section.querySelector(`[data-tile="${spec.id}"]`);
-    tile.querySelector("h3").textContent = t(`system.tile.${spec.id}`);
-    tile.querySelector("b").textContent = spec.value(stats);
-    const detail = tile.querySelector("p");
-    detail.textContent = spec.detail(stats);
-    detail.title = detail.textContent;
-    if (spec.history === undefined) {
-      const level = spec.level?.(stats);
-      tile.querySelector("i").hidden = level === undefined;
-      tile.querySelector("s").style.width = `${Math.min(level ?? 0, 1) * 100}%`;
-    } else {
-      const points = stats.history.map((sample) => sample[spec.history]);
-      tile.querySelector("polyline").setAttribute("points", graph(points, spec.id !== "fps"));
-    }
-  }
-
+  updateTiles(section, stats);
   // Rebuilt only on change, so the button keeps keyboard focus.
   const list = notices(stats, preferences);
   const key = list.map(([text]) => text).join();
@@ -599,6 +567,30 @@ function appearanceSection() {
       swatches(ACCENTS, preferences.accent, (accent) => save({ accent })),
     ),
     row(
+      t("appearance.theme"),
+      segmented(
+        THEMES.map((value) => [value, t(`theme.${value}`)]),
+        preferences.theme,
+        (theme) => save({ theme }),
+      ),
+    ),
+    row(
+      t("appearance.corners"),
+      segmented(
+        ["sharp", "soft", "round"].map((value) => [value, t(`corners.${value}`)]),
+        preferences.corners,
+        (corners) => save({ corners }),
+      ),
+    ),
+    row(
+      t("appearance.zoom"),
+      select(
+        [90, 100, 110, 125].map((value) => [String(value), `${value}%`]),
+        String(preferences.zoom),
+        (zoom) => save({ zoom: Number(zoom) }),
+      ),
+    ),
+    row(
       t("appearance.cards"),
       segmented(
         [
@@ -627,7 +619,7 @@ function overlaySection() {
   const overlay = game.overlay;
   const save = async (change) => {
     await saveOverlay(game.id, change);
-    renderSettings();
+    renderGame();
   };
   // Sliders redraw only the preview while dragging, so they keep the pointer.
   const range = (key, limits) =>
@@ -635,45 +627,12 @@ function overlaySection() {
       overlay[key],
       limits,
       (value) => {
-        state.draft = { id: game.id, change: { [key]: value } };
+        state.draft = { id: game.id, part: "overlay", change: { [key]: value } };
         gameById(game.id).overlay[key] = value;
         drawPreview();
       },
       (value) => saveOverlay(game.id, { [key]: value }),
     );
-
-  const hidden = state.snapshot.widgets.filter((id) => !overlay.widgets.includes(id));
-  const widgetRow = (id, index) => {
-    const on = index >= 0;
-    const move = (offset) => {
-      const widgets = [...overlay.widgets];
-      [widgets[index], widgets[index + offset]] = [widgets[index + offset], widgets[index]];
-      save({ widgets });
-    };
-    const arrow = (offset, label, symbol) =>
-      h(
-        "button",
-        {
-          type: "button",
-          className: "icon",
-          "aria-label": t(label),
-          disabled: !on || index + offset < 0 || index + offset >= overlay.widgets.length,
-          onclick: () => move(offset),
-        },
-        symbol,
-      );
-    return h(
-      "li",
-      {},
-      switchControl(t(`widget.${id}`), on, (checked) =>
-        save({
-          widgets: checked ? [...overlay.widgets, id] : overlay.widgets.filter((w) => w !== id),
-        }),
-      ),
-      arrow(-1, "overlay.up", "↑"),
-      arrow(1, "overlay.down", "↓"),
-    );
-  };
 
   const controls = h(
     "div",
@@ -745,11 +704,11 @@ function overlaySection() {
     ),
     h("h4", {}, t("overlay.widgets")),
     h("p", { className: "hint" }, t("overlay.widgetsHint")),
-    h(
-      "ul",
-      { className: "widgets" },
-      overlay.widgets.map(widgetRow),
-      hidden.map((id) => widgetRow(id, -1)),
+    orderList(
+      state.snapshot.widgets,
+      overlay.widgets,
+      (id) => t(`widget.${id}`),
+      (widgets) => save({ widgets }),
     ),
   );
 
@@ -759,7 +718,7 @@ function overlaySection() {
     h("h4", {}, t("overlay.live")),
     h(
       "div",
-      { className: "screen", dir: "ltr", style: `--art: url("assets/${game.id}.jpg")` },
+      { className: "screen", dir: "ltr", style: `--art: ${artOf(game)}` },
       h("div", { className: "stage" }, h("div", { className: "hud" })),
     ),
     h("p", { className: "hint" }, t("overlay.modeHint")),
@@ -801,18 +760,45 @@ function overlaySection() {
     ),
   );
 
-  return [
-    h(
-      "div",
-      { className: "tabs" },
-      segmented(
-        state.snapshot.games.map((g) => [g.id, g.title]),
-        game.id,
-        (id) => openSettings("overlay", id),
+  return h("div", { className: "editor" }, controls, preview);
+}
+
+/** Switches to include items, arrows to order them. */
+function orderList(all, selected, label, save) {
+  const item = (id, index) => {
+    const on = index >= 0;
+    const arrow = (offset, key, symbol) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: "icon",
+          "aria-label": t(key),
+          disabled: !on || index + offset < 0 || index + offset >= selected.length,
+          onclick: () => {
+            const next = [...selected];
+            [next[index], next[index + offset]] = [next[index + offset], next[index]];
+            save(next);
+          },
+        },
+        symbol,
+      );
+    return h(
+      "li",
+      {},
+      switchControl(label(id), on, (checked) =>
+        save(checked ? [...selected, id] : selected.filter((other) => other !== id)),
       ),
-    ),
-    h("div", { className: "editor" }, controls, preview),
-  ];
+      arrow(-1, "overlay.up", "↑"),
+      arrow(1, "overlay.down", "↓"),
+    );
+  };
+  return h(
+    "ul",
+    { className: "widgets" },
+    selected.map(item),
+    all.filter((id) => !selected.includes(id)).map((id) => item(id, -1)),
+  );
 }
 
 /** Mirrors the native overlay (src-tauri/src/overlay.rs) on a 1280×720 stage. */
@@ -847,7 +833,7 @@ function drawPreview() {
   hud.style.opacity = overlay.opacity / 100;
   hud.replaceChildren(
     ...(overlay.show_title
-      ? [h("header", {}, bar ? "TABESH" : `TABESH  ·  ${game.title}`)]
+      ? [h("header", {}, bar ? "TABESH" : `TABESH  ·  ${nameOf(game)}`)]
       : []),
     ...overlay.widgets.map((id) => {
       const [label, value, ratio] = samples[id];
@@ -876,6 +862,282 @@ function drawPreview() {
   screen.querySelector(".stage").style.transform = `scale(${screen.clientWidth / 1280})`;
 }
 
+// ---------- a game's page ----------
+
+const gamePage = document.getElementById("game");
+
+function openGame(id, tab = "overview") {
+  state.draft = null;
+  state.game = id;
+  state.tab = tab;
+  showPage("game");
+  gamePage.scrollTop = 0;
+}
+
+function openTab(tab) {
+  state.tab = tab;
+  renderGame();
+}
+
+function block(title, ...children) {
+  return h("section", { className: "block" }, h("h3", {}, title), ...children);
+}
+
+function locationButtons(game) {
+  return h(
+    "div",
+    { className: "buttons" },
+    h("button", { type: "button", onclick: () => locate(gameById(game.id), true) }, t("game.folder")),
+    h("button", { type: "button", onclick: () => locate(gameById(game.id), false) }, t("game.file")),
+    game.manual_path
+      ? h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              await call("clear_game_path", { id: game.id });
+              await reload();
+            },
+          },
+          t("games.useAuto"),
+        )
+      : null,
+  );
+}
+
+const OVERVIEW = {
+  overlay: (game) =>
+    block(
+      t("block.overlay"),
+      h(
+        "p",
+        { className: "hint" },
+        game.overlay.widgets.map((id) => t(`widget.${id}`)).join(" · "),
+      ),
+      h(
+        "div",
+        { className: "buttons" },
+        h(
+          "button",
+          { type: "button", onclick: () => call("preview_overlay", { id: game.id }) },
+          t("overlay.desktop"),
+        ),
+        h("button", { type: "button", onclick: () => openTab("overlay") }, t("game.customize")),
+      ),
+    ),
+  system: () => block(t("system.title"), h("div", { className: "tiles" }, TILES.map(createTile))),
+  tools: (game) =>
+    block(
+      t("block.tools"),
+      h(
+        "ul",
+        { className: "features" },
+        (game.features.length ? game.features.map((f) => f.kind) : ["training", "mods"]).map(
+          (kind) => h("li", {}, `${t(`feature.${kind}`)} · ${t("feature.soon")}`),
+        ),
+      ),
+      h("p", { className: "hint" }, t("feature.single")),
+    ),
+  location: (game) =>
+    block(
+      t("block.location"),
+      h("p", { className: "hint" }, sourceText(game) || t("games.none")),
+      game.manual_path ? h("code", { dir: "ltr" }, game.manual_path) : null,
+      locationButtons(game),
+    ),
+};
+
+function cheatsTab() {
+  return h(
+    "div",
+    { className: "soon" },
+    h("strong", {}, t("cheats.soon")),
+    h("p", {}, t("cheats.text")),
+    h("p", { className: "hint" }, t("feature.single")),
+  );
+}
+
+function customizeTab(game) {
+  const { page, id } = game;
+  const save = async (change) => {
+    await savePage(id, change);
+    renderGame();
+  };
+  // Sliders change only the picture while dragging, so they keep the pointer.
+  const range = (key, limits) =>
+    slider(
+      page[key],
+      limits,
+      (value) => {
+        state.draft = { id, part: "page", change: { [key]: value } };
+        gameById(id).page[key] = value;
+        updateGamePage();
+      },
+      (value) => savePage(id, { [key]: value }),
+    );
+  const choice = (key, values) =>
+    segmented(
+      values.map((value) => [value, t(`${key}.${value}`)]),
+      page[key],
+      (value) => save({ [key]: value }),
+    );
+  const art = async (command) => {
+    if ((await call(command, { id }, game)) === false) return;
+    state.art.delete(id);
+    await reload();
+  };
+
+  return h(
+    "div",
+    { className: "custom" },
+    row(
+      t("page.name"),
+      h("input", {
+        type: "text",
+        dir: "auto",
+        maxLength: 60,
+        value: page.name ?? "",
+        placeholder: game.title,
+        onchange: (e) => save({ name: e.target.value.trim() || null }),
+      }),
+    ),
+    row(
+      t("overlay.accent"),
+      swatches(
+        ACCENTS,
+        page.accent ?? undefined,
+        (accent) => save({ accent }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "chip",
+            "aria-pressed": String(!page.accent),
+            onclick: () => save({ accent: null }),
+          },
+          t("overlay.gameColor"),
+        ),
+      ),
+    ),
+    row(
+      t("page.picture"),
+      h(
+        "div",
+        { className: "buttons" },
+        h("button", { type: "button", onclick: () => art("pick_game_art") }, t("page.choose")),
+        page.art
+          ? h("button", { type: "button", onclick: () => art("clear_game_art") }, t("page.builtIn"))
+          : null,
+      ),
+      t("page.pictureHint"),
+    ),
+    row(t("page.banner"), choice("banner", ["small", "medium", "large"])),
+    row(t("page.dim"), range("dim", { min: 0, max: 90, step: 5, unit: "%" })),
+    row(t("page.blur"), range("blur", { min: 0, max: 20, step: 1, unit: " px" })),
+    row(
+      t("page.title"),
+      switchControl("", page.show_title, (show_title) => save({ show_title })),
+    ),
+    row(t("page.align"), choice("align", ["start", "center", "end"])),
+    h("h4", {}, t("page.blocks")),
+    orderList(
+      BLOCKS,
+      page.blocks,
+      (name) => t(`block.${name}`),
+      (blocks) => save({ blocks }),
+    ),
+    h(
+      "div",
+      { className: "buttons" },
+      h("button", { type: "button", onclick: () => art("reset_page") }, t("page.reset")),
+    ),
+  );
+}
+
+function renderGame() {
+  if (state.page !== "game" || !state.snapshot) return;
+  const game = gameById(state.game);
+  const installed = game.status === "ready" || game.status === "running";
+  const content = {
+    overview: () =>
+      game.page.blocks.length
+        ? h("div", { className: "blocks" }, game.page.blocks.map((name) => OVERVIEW[name](game)))
+        : h("p", { className: "hint" }, t("page.empty")),
+    overlay: overlaySection,
+    cheats: cheatsTab,
+    customize: () => customizeTab(game),
+  };
+
+  const scroll = gamePage.scrollTop;
+  gamePage.replaceChildren(
+    h(
+      "header",
+      { className: "hero" },
+      h("div", { className: "backdrop" }),
+      h(
+        "button",
+        { type: "button", className: "back", dir: "auto", onclick: () => showPage("library") },
+        t("game.back"),
+      ),
+      h("span", { className: "status" }),
+      h("div", {}, h("h1", { dir: "auto" }), h("p", { className: "source" })),
+    ),
+    h(
+      "div",
+      { className: "launch" },
+      installed
+        ? [
+            h("button", { type: "button", className: "primary play", onclick: () => launch(game.id) }),
+            switchControl(t("overlay.enabled"), game.overlay.enabled, (enabled) =>
+              saveOverlay(game.id, { enabled }),
+            ),
+          ]
+        : [h("p", { className: "hint" }, t("game.locate")), locationButtons(game)],
+      game.note ? h("p", { className: "note" }, t(`note.${game.note}`)) : null,
+    ),
+    h(
+      "div",
+      { className: "tabs" },
+      segmented(
+        TABS.map((tab) => [tab, t(`tab.${tab}`)]),
+        state.tab,
+        openTab,
+      ),
+    ),
+    content[state.tab](),
+  );
+  updateGamePage();
+  gamePage.scrollTop = scroll;
+  drawPreview();
+}
+
+/** What changes without rebuilding the page: the look, the status, the readings. */
+function updateGamePage() {
+  if (state.page !== "game" || !gamePage.firstChild) return;
+  const game = gameById(state.game);
+  const { page } = game;
+  const status = game.status ?? "scanning";
+  dress(gamePage, game);
+  gamePage.dataset.status = status;
+  gamePage.dataset.banner = page.banner;
+  gamePage.style.setProperty("--dim", page.dim / 100);
+  gamePage.style.setProperty("--blur", `${page.blur}px`);
+  gamePage.querySelector(".launch").dataset.align = page.align;
+  gamePage.querySelector(".status").textContent = t(`status.${status}`);
+  const title = gamePage.querySelector("h1");
+  title.textContent = nameOf(game);
+  title.hidden = !page.show_title;
+  gamePage.querySelector(".hero .source").textContent = sourceText(game);
+  const play = gamePage.querySelector(".play");
+  if (play) {
+    play.disabled = status !== "ready" || state.launching.has(game.id);
+    play.textContent = status === "running" ? t("game.running") : `▶  ${t("game.play")}`;
+  }
+  const toggle = gamePage.querySelector(".launch .switch input");
+  if (toggle) toggle.checked = game.overlay.enabled;
+  if (gamePage.querySelector(".tiles")) updateTiles(gamePage, state.snapshot.stats);
+}
+
 function gamesSection() {
   return [
     h("p", { className: "hint" }, t("games.hint")),
@@ -887,7 +1149,7 @@ function gamesSection() {
         h(
           "div",
           {},
-          h("b", {}, game.title),
+          h("b", {}, nameOf(game)),
           h("p", {}, found ? sourceText(game) || t("games.auto") : t("games.none")),
           game.manual_path ? h("code", { dir: "ltr" }, game.manual_path) : null,
           game.note ? h("p", { className: "warning" }, t(`note.${game.note}`)) : null,
@@ -1025,7 +1287,6 @@ function renderSettings() {
   const sections = {
     general: generalSection,
     appearance: appearanceSection,
-    overlay: overlaySection,
     games: gamesSection,
     about: aboutSection,
   };
@@ -1046,22 +1307,23 @@ function renderSettings() {
   const scroll = panel.scrollTop;
   panel.replaceChildren(h("h2", {}, t(`settings.${state.section}`)), ...sections[state.section]());
   panel.scrollTop = scroll;
-  drawPreview();
 }
 
 function showPage(page) {
   state.page = page;
   for (const element of document.querySelectorAll(".page")) element.hidden = element.id !== page;
+  // A game's page belongs to the library.
+  const tab = page === "game" ? "library" : page;
   for (const button of document.querySelectorAll("nav button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.page === page));
+    button.setAttribute("aria-pressed", String(button.dataset.page === tab));
   }
   renderSettings();
+  renderGame();
 }
 
-function openSettings(section, game = state.game) {
+function openSettings(section) {
   state.draft = null;
   state.section = section;
-  state.game = game;
   showPage("settings");
 }
 
@@ -1075,14 +1337,22 @@ async function load() {
   const snapshot = await invoke("snapshot");
   if (revision !== state.revision) return false;
   state.snapshot = snapshot;
-  if (state.draft) Object.assign(gameById(state.draft.id).overlay, state.draft.change);
+  const { draft } = state;
+  if (draft) Object.assign(gameById(draft.id)[draft.part], draft.change);
   applyPreferences();
+  for (const game of snapshot.games) {
+    if (!game.page.art) state.art.delete(game.id);
+    else if (!state.art.has(game.id)) {
+      state.art.set(game.id, await invoke("game_art", { id: game.id }));
+    }
+  }
   const { ram_used, ram_total } = snapshot.stats;
   document.getElementById("ram").textContent = ram_total
     ? `${gb(ram_used)} / ${gb(ram_total)} GB`
     : "—";
   renderSystem();
   renderLibrary();
+  updateGamePage();
   return true;
 }
 
@@ -1092,6 +1362,7 @@ async function reload() {
   state.draft = null;
   await load();
   renderSettings();
+  renderGame();
 }
 
 async function refresh() {
@@ -1103,8 +1374,10 @@ async function refresh() {
         showPage(state.page);
         if (state.snapshot.preferences.check_updates) checkForUpdate(false);
       }
-      else if (state.section === "games" && before !== locations()) renderSettings();
-      else if (state.section === "overlay") drawPreview();
+      else if (before !== locations()) {
+        if (state.page === "game") renderGame();
+        else if (state.section === "games") renderSettings();
+      } else drawPreview();
     }
     await showMaximized();
   } finally {
@@ -1133,6 +1406,11 @@ document.getElementById("maximize").addEventListener("click", async () => {
   else await appWindow.toggleMaximize();
 });
 window.addEventListener("keydown", async (event) => {
+  const { activeElement } = document;
+  const typing = activeElement?.matches("input[type=text], select");
+  if (event.key === "Escape" && state.page === "game" && !updateDialog.open && !typing) {
+    showPage("library");
+  }
   if (event.key !== "F11") return;
   event.preventDefault();
   await appWindow.setFullscreen(!(await appWindow.isFullscreen()));
