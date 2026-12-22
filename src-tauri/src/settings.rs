@@ -35,6 +35,10 @@ pub struct Preferences {
     pub refresh_ms: u32,
     /// Look for a new release when Tabesh starts.
     pub check_updates: bool,
+    /// Live system readings under the games.
+    pub show_dashboard: bool,
+    /// Who draws the in-game overlay.
+    pub renderer: Renderer,
 }
 
 impl Default for Preferences {
@@ -48,8 +52,31 @@ impl Default for Preferences {
             hotkey: Hotkey::CtrlShiftO,
             refresh_ms: 500,
             check_updates: true,
+            show_dashboard: true,
+            renderer: Renderer::Auto,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Renderer {
+    /// Tabesh's window, or RivaTuner while a game is in exclusive fullscreen.
+    Auto,
+    /// Only Tabesh's window.
+    Window,
+    /// Always through RivaTuner Statistics Server.
+    Rtss,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    /// One reading per row.
+    #[default]
+    Panel,
+    /// Readings side by side in a slim strip.
+    Bar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +106,7 @@ pub struct OverlaySettings {
     pub background: String,
     pub show_title: bool,
     pub show_bars: bool,
+    pub layout: Layout,
     /// Visible widget ids, top to bottom.
     pub widgets: Vec<String>,
 }
@@ -96,7 +124,8 @@ impl Default for OverlaySettings {
             background: "#0c0e16".into(),
             show_title: true,
             show_bars: true,
-            widgets: vec!["ram".into()],
+            layout: Layout::Panel,
+            widgets: ["fps", "cpu", "gpu", "ram"].map(String::from).to_vec(),
         }
     }
 }

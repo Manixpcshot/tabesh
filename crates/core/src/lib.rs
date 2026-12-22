@@ -1,6 +1,7 @@
 //! Platform-neutral heart of Tabesh: which games exist, how to find and launch
 //! them, how to recognise them while running, and what the overlay can show.
 
+pub mod frames;
 pub mod games;
 pub mod overlay;
 pub mod stores;

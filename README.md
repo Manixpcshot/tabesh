@@ -22,20 +22,29 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Lets you point it at a game folder or `.exe` if it misses one.
 - Lists installed games first, shows whether each is ready or running, and starts
   it through its launcher.
-- Draws a per-game overlay with RAM, CPU, session time and clock widgets. Position,
-  margins, size, opacity, colours, widget order and a show/hide hotkey
-  (default <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>) are configurable, with a live preview.
+- Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,
+  RAM cache, the game's memory, network speed, session time and clock. Choose the
+  widgets and their order, a panel or a one-line bar, position, margins, size, opacity,
+  colours and a show/hide hotkey (default <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>).
+- Shows the same readings live, with one-minute graphs, under the library (**This PC**).
 - Updates itself: it checks the latest release at startup (can be turned off) or from
   **Settings → About**, and installs it only after you agree, then restarts.
 - English and Persian interface, with its own title bar (<kbd>F11</kbd> for full screen).
 
-The overlay is a separate click-through window. It works with **Borderless** and
-**Windowed** modes, not exclusive fullscreen, and injects nothing into the game.
-Keep Tabesh open (minimised is fine) while you play.
+The overlay is a separate click-through window that works with **Borderless** and
+**Windowed** modes; Tabesh injects nothing into the game. Keep it open (minimised is
+fine) while you play.
+
+- **Exclusive fullscreen** hides ordinary windows. If RivaTuner Statistics Server (comes
+  with MSI Afterburner) is running, Tabesh shows its readings through it instead, as
+  plain text. RivaTuner does its own drawing inside the game, under its own settings.
+- **FPS** comes from Windows frame events, which Windows only lets administrators and
+  "Performance Log Users" read. Press **Allow FPS** once, then sign out and in. With
+  RivaTuner running, its frame rate is used and no permission is needed.
 
 ## Planned
 
-- Widgets for FPS, network latency, and CPU and GPU temperatures.
+- Widgets for CPU and GPU temperatures and network latency.
 - Practice tools and mod support, for single-player only.
 
 ## Development

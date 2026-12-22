@@ -38,7 +38,7 @@ New-File "$work\Portable\Brotato\Brotato.exe"
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
     preferences = @{ check_updates = $false }
-    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('ram', 'cpu', 'session', 'clock') } }
+    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') } }
     game_paths = @{ brotato = "$work\Portable\Brotato" }
 }
 New-File "$config\settings.json" ($settings | ConvertTo-Json -Depth 5)

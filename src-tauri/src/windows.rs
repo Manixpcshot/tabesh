@@ -8,17 +8,27 @@ use std::ptr::{null, null_mut};
 use tabesh_core::widgets::Metrics;
 use tabesh_core::{Hive, LaunchPlan, System};
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HWND, LPARAM, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, FILETIME, HWND, LPARAM, SYSTEMTIME,
+};
+use windows_sys::Win32::System::ProcessStatus::{
+    GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS,
+};
 use windows_sys::Win32::System::Registry::{
-    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
+    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
-use windows_sys::Win32::System::Threading::GetSystemTimes;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::System::Threading::{
+    GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows_sys::Win32::UI::Shell::{
+    SHQueryUserNotificationState, ShellExecuteW, QUNS_RUNNING_D3D_FULL_SCREEN,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SW_SHOWNORMAL,
+    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    SW_HIDE, SW_SHOWNORMAL,
 };
 
 /// NUL-terminated UTF-16.
@@ -106,7 +116,113 @@ pub fn metrics() -> Metrics {
         metrics.ram_total = status.ullTotalPhys;
         metrics.ram_used = status.ullTotalPhys - status.ullAvailPhys;
     }
+    // SAFETY: plain data whose size is passed alongside.
+    let mut performance: PERFORMANCE_INFORMATION = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<PERFORMANCE_INFORMATION>() as u32;
+    if unsafe { GetPerformanceInfo(&mut performance, size) } != 0 {
+        metrics.ram_cached = performance.SystemCache as u64 * performance.PageSize as u64;
+    }
     metrics
+}
+
+/// Physical memory a process is using.
+pub fn working_set(pid: u32) -> Option<u64> {
+    // SAFETY: the handle is checked and closed; the struct's size is passed.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let ok = GetProcessMemoryInfo(process, &mut counters, size);
+        CloseHandle(process);
+        (ok != 0).then_some(counters.WorkingSetSize as u64)
+    }
+}
+
+pub fn cpu_name() -> Option<String> {
+    WinSystem
+        .registry(
+            Hive::LocalMachine,
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "ProcessorNameString",
+        )
+        .map(|name| name.trim().to_string())
+}
+
+/// Name and video memory of the adapter with the most of it.
+pub fn graphics_adapter() -> (Option<String>, Option<u64>) {
+    const DISPLAY: &str =
+        r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let mut best = (None, None);
+    for index in 0..16 {
+        let key = format!(r"{DISPLAY}\{index:04}");
+        let Some(name) = WinSystem.registry(Hive::LocalMachine, &key, "DriverDesc") else {
+            continue;
+        };
+        let memory = registry_qword(&key, "HardwareInformation.qwMemorySize");
+        if best.0.is_none() || memory > best.1 {
+            best = (Some(name), memory);
+        }
+    }
+    best
+}
+
+fn registry_qword(key: &str, value: &str) -> Option<u64> {
+    let (key, value) = (wide(key), wide(value));
+    let mut data = 0u64;
+    let mut size = std::mem::size_of::<u64>() as u32;
+    // SAFETY: the strings are NUL-terminated and `size` matches `data`.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_QWORD,
+            null_mut(),
+            std::ptr::addr_of_mut!(data).cast::<c_void>(),
+            &mut size,
+        )
+    };
+    (status == ERROR_SUCCESS).then_some(data)
+}
+
+/// Whether a Direct3D application owns the whole screen, where ordinary windows
+/// cannot be drawn above it.
+pub fn exclusive_fullscreen() -> bool {
+    let mut state = 0;
+    // SAFETY: valid out-pointer.
+    let result = unsafe { SHQueryUserNotificationState(&mut state) };
+    result >= 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN
+}
+
+/// Runs an elevated command that adds the current user to "Performance Log
+/// Users", addressed by its SID because the name is translated. Windows asks the
+/// user first. Fails with the shell error code, e.g. when they decline.
+pub fn join_performance_log_users() -> Result<(), usize> {
+    let variable = |name| std::env::var(name).unwrap_or_default();
+    let user = format!("{}\\{}", variable("USERDOMAIN"), variable("USERNAME")).replace('\'', "''");
+    let parameters = wide(format!(
+        "-NoProfile -Command \"Add-LocalGroupMember -SID S-1-5-32-559 -Member '{user}'\""
+    ));
+    let (verb, program) = (wide("runas"), wide("powershell.exe"));
+    // SAFETY: every pointer is null or a NUL-terminated string that outlives the call.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            program.as_ptr(),
+            parameters.as_ptr(),
+            null(),
+            SW_HIDE,
+        )
+    } as usize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(result)
+    }
 }
 
 fn local_time() -> (u8, u8) {
@@ -141,6 +257,12 @@ impl CpuSampler {
         let idle = current.0.saturating_sub(idle_before);
         (total > 0).then(|| 1.0 - idle.min(total) as f32 / total as f32)
     }
+}
+
+/// The process whose window has the focus.
+pub fn foreground_pid() -> u32 {
+    // SAFETY: no preconditions; a null handle gives pid zero.
+    window_pid(unsafe { GetForegroundWindow() })
 }
 
 pub fn window_pid(window: HWND) -> u32 {

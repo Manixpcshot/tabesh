@@ -37,14 +37,17 @@
 
     <main id="library" class="page">
       <p class="loading" data-i18n="library.scanning"></p>
-      <section data-group="installed" hidden>
-        <h2><span data-i18n="library.installed"></span> <small></small></h2>
-        <div class="grid"></div>
-      </section>
-      <section data-group="missing" hidden>
-        <h2><span data-i18n="library.missing"></span> <small></small></h2>
-        <div class="grid"></div>
-      </section>
+      <div class="groups">
+        <section data-group="installed" hidden>
+          <h2><span data-i18n="library.installed"></span> <small></small></h2>
+          <div class="grid"></div>
+        </section>
+        <section data-group="missing" hidden>
+          <h2><span data-i18n="library.missing"></span> <small></small></h2>
+          <div class="grid"></div>
+        </section>
+      </div>
+      <section id="system" hidden></section>
     </main>
 
     <main id="settings" class="page" hidden>

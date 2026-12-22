@@ -7,10 +7,14 @@ crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested
   src/update.rs    Version comparison and download digests for self-updating.
   src/stores.rs    Steam and Epic install records, shared between games.
   src/widgets.rs   Overlay widgets and the readings they use.
+  src/frames.rs    FPS and 1% low from frame timestamps.
   src/overlay.rs   Where the panel sits on the game window.
 src-tauri/         The Windows app.
   src/monitor.rs   Background scan: installed? running?
   src/overlay.rs   Native overlay window (GDI), its own thread.
+  src/sensors.rs   Samples the PC and the running game once a second.
+  src/fps.rs       Frame timing from Event Tracing for Windows.
+  src/rtss.rs      Text and FPS through RivaTuner's shared memory, if it is running.
   src/commands.rs  The API the UI calls.
   src/settings.rs  Per-game preferences (JSON in %APPDATA%\io.github.manixpcshot.tabesh).
   src/updater.rs   Self-update from GitHub releases.
@@ -32,11 +36,10 @@ catalog.
 
 ## Add a widget
 
-Implement `Widget` in `crates/core/src/widgets.rs` and add it to `widgets()`. If it
-needs a new reading, add a field to `Metrics` and fill it in the overlay's `update()`.
-Name it (`widget.<id>`) in `ui/i18n.js` and give it a sample in `drawPreview()` in
-`ui/app.js`. It appears in every game's settings, switched off. Slow readings (network
-latency, temperatures) should be sampled on a background thread.
+Add an entry to `WIDGETS` in `crates/core/src/widgets.rs`. If it needs a new reading,
+add a field to `Metrics` and fill it in `src-tauri/src/sensors.rs`. Name it
+(`widget.<id>`) in `ui/i18n.js` and give it a sample in `drawPreview()` in `ui/app.js`.
+It appears in every game's settings, switched off.
 
 ## Languages
 
@@ -48,7 +51,8 @@ second. Rust sends codes (notes, errors), not sentences.
 `Game::features()` lists a game's tools; today they only show as "coming soon".
 Anything that changes a game must be **single-player only**: no online sessions
 (including GTA Online and multiplayer servers) and no anti-cheat interaction. The
-overlay itself never injects into or reads the memory of a game.
+overlay itself never injects into or reads the memory of a game. RivaTuner, when the
+user runs it, hooks games itself; Tabesh only writes text into its shared memory.
 
 ## Self-update
 
