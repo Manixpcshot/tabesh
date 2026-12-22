@@ -233,7 +233,7 @@ function createCard(game) {
         game.features.map((feature) =>
           h(
             "li",
-            {},
+            { title: t("feature.single") },
             t(`feature.${feature.kind}`) + (feature.available ? "" : ` · ${t("feature.soon")}`),
           ),
         ),
@@ -725,7 +725,7 @@ function gamesSection() {
 
 function aboutSection() {
   return [
-    h("h4", { dir: "ltr" }, "TABESH"),
+    h("h4", {}, "TABESH"),
     h("p", {}, t("about.version", { version: state.snapshot.version })),
     h("p", { className: "hint" }, t("about.text")),
     row(
