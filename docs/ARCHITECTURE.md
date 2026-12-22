@@ -12,6 +12,7 @@ crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested
   src/overlay.rs   Where the panel sits on the game window.
 src-tauri/         The Windows app.
   src/monitor.rs   Background scan: installed? running?
+  src/playtime.rs  Time played per game (playtime.json).
   src/overlay.rs   Native overlay window (GDI), its own thread.
   src/sensors.rs   Samples the PC and the running game once a second.
   src/fps.rs       Frame timing from Event Tracing for Windows.

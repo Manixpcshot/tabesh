@@ -28,6 +28,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   sections appear in what order. **Settings → Appearance**
   has eight themes plus your own colours, background effects, your own background picture,
   glass cards, corners and interface size.
+- Counts **play time** per game (today, last 7 days, all time, a two-week chart), saved in
+  `%APPDATA%\io.github.manixpcshot.tabesh\playtime.json`. Only time while Tabesh is open counts.
+- Has its own right-click menu for games (play, overlay, picture, customize, reset play
+  time) and for the window (pages, themes, view options, full screen).
 - Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,
   RAM cache, the game's memory, network speed, session time and clock. Choose the
   widgets and their order, a panel or a one-line bar, position, margins, size, opacity,

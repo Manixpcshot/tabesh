@@ -225,6 +225,14 @@ pub fn join_performance_log_users() -> Result<(), usize> {
     }
 }
 
+/// The local date as `YYYY-MM-DD`.
+pub fn today() -> String {
+    // SAFETY: SYSTEMTIME is plain data that GetLocalTime fills.
+    let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut now) };
+    format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+}
+
 fn local_time() -> (u8, u8) {
     // SAFETY: SYSTEMTIME is plain data that GetLocalTime fills.
     let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };

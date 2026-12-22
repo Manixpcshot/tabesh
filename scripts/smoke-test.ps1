@@ -9,6 +9,8 @@ param(
     [Parameter(Mandatory)] [string] $Setup
 )
 $ErrorActionPreference = 'Stop'
+# An annotation, so a failure can be read without the full log.
+trap { Write-Host "::error::line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; break }
 $work = Join-Path $env:TEMP 'tabesh-smoke'
 $shots = New-Item -ItemType Directory -Force smoke
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
@@ -273,6 +275,17 @@ try {
 
     Stop-Process $game
     Wait-Until 'GTA V is ready again' { (Get-Cards).'gta-v' -eq 'ready' }
+
+    Wait-Until 'the play time of GTA V is saved' {
+        $played = (Get-Content "$config\playtime.json" -Raw | ConvertFrom-Json).'gta-v'
+        $played.seconds -ge 3 -and $played.sessions -eq 1
+    }
+    Invoke-Button 'Play time'
+    Wait-Until 'the play time page is shown' {
+        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Last 14 days' }
+    }
+    Save-Screenshot 'playtime'
+    Invoke-Button 'Library'
 
     # The custom title bar drives the real window.
     $app.Refresh()

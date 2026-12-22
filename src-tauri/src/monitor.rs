@@ -26,6 +26,7 @@ pub fn spawn(shared: Arc<Shared>) {
                     .is_multiple_of(DETECT_EVERY)
                     .then(|| shared.detect(game));
                 let pids = running_pids(game, &processes);
+                shared.observe_play(game.id(), !pids.is_empty(), &windows::today());
                 let mut games = shared.games();
                 let state = games.entry(game.id()).or_default();
                 state.since = (!pids.is_empty()).then(|| state.since.unwrap_or_else(Instant::now));
