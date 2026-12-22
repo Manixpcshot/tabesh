@@ -1,6 +1,7 @@
 //! Brotato. Sold on Steam, also on the Epic Games Store.
 
 use super::Game;
+use crate::cheats::CheatKind;
 use crate::{stores, Detection, LaunchPlan, ProcessInfo, System};
 use std::path::PathBuf;
 
@@ -38,8 +39,8 @@ impl Game for Brotato {
         Detection::default()
     }
 
-    fn cheats(&self) -> bool {
-        true
+    fn cheats(&self) -> Option<CheatKind> {
+        Some(CheatKind::Godot)
     }
 
     fn install_dir(&self, sys: &dyn System) -> Option<PathBuf> {

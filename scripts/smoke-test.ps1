@@ -36,6 +36,9 @@ New-File "$work\appdata\.minecraft\versions\1.21.4\1.21.4.jar"
 # Brotato outside any store, located by hand.
 New-File "$work\Portable\Brotato\Brotato.exe"
 New-File "$work\appdata\Brotato\user\save.json" 'before cheats'
+# And Muck.
+New-File "$steam\steamapps\appmanifest_1625450.acf" '"installdir" "Muck"'
+New-File "$steam\steamapps\common\Muck\Muck.exe"
 # And CS2 in Steam.
 New-File "$steam\steamapps\appmanifest_730.acf" '"installdir" "Counter-Strike Global Offensive"'
 New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe"
@@ -75,6 +78,11 @@ class Game : Form {
         IntPtr software, uint flags, IntPtr levels, uint count, uint sdk, ref SwapChain description,
         out IntPtr chain, out IntPtr device, out int level, out IntPtr context);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Present(IntPtr self, uint sync, uint flags);
+    // What a game would receive from the keyboard.
+    protected override void OnKeyPress(KeyPressEventArgs e) {
+        base.OnKeyPress(e);
+        System.IO.File.AppendAllText(Application.ExecutablePath + ".typed", e.KeyChar.ToString());
+    }
     void StartFrames() {
         var description = new SwapChain { Format = 28, Count = 1, Usage = 0x20, Buffers = 1, Window = Handle, Windowed = 1 };
         IntPtr chain, device, context; int level;
@@ -161,10 +169,13 @@ function Wait-Until([string] $what, [scriptblock] $condition) {
     throw "Timed out waiting for: $what"
 }
 
+# The launcher's window, or the cheat menu while $script:root names it.
+$script:root = [IntPtr]::Zero
 function Get-Elements {
     $app.Refresh()
-    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return @() }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $handle = if ($script:root -ne [IntPtr]::Zero) { $script:root } else { $app.MainWindowHandle }
+    if ($handle -eq [IntPtr]::Zero) { return @() }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
     $window.FindAll(
         [System.Windows.Automation.TreeScope]::Descendants,
         [System.Windows.Automation.Condition]::TrueCondition)
@@ -401,6 +412,61 @@ try {
     }
     Invoke-Button 'Library'
 
+    # Muck: the master switch adds BepInEx and the plugin, and removes them.
+    $muck = "$steam\steamapps\common\Muck"
+    Invoke-Button 'Open Muck'
+    Invoke-Button 'Cheats'
+    Invoke-Switch 'Cheats for this game'
+    Wait-Until 'BepInEx and the plugin are added to Muck' {
+        (Test-Path "$muck\winhttp.dll") -and (Test-Path "$muck\BepInEx\core\BepInEx.dll") -and
+        (Test-Path "$muck\BepInEx\plugins\TabeshCheats\TabeshCheats.dll")
+    }
+    Invoke-Switch 'God mode'
+    Wait-Until 'god mode is in the state file of the plugin' {
+        (Get-Content "$muck\BepInEx\plugins\TabeshCheats\state.json" -Raw | ConvertFrom-Json).god
+    }
+    Start-Sleep 1
+    Save-Screenshot 'cheats-muck'
+    Invoke-Switch 'Cheats for this game'
+    Wait-Until 'Muck is left as it was' {
+        -not (Test-Path "$muck\winhttp.dll") -and -not (Test-Path "$muck\BepInEx")
+    }
+    Invoke-Button 'Library'
+
+    # GTA V: Alt+W opens the cheat menu over the game, and a button there types
+    # the game's own code into it.
+    Invoke-Button 'Open GTA V'
+    Invoke-Button 'Cheats'
+    Invoke-Switch 'Cheats for this game'
+    Start-Sleep 1
+    Remove-Item "$gameDir\GTA5.exe.typed" -ErrorAction SilentlyContinue
+    $game = Start-Process "$gameDir\GTA5.exe" -PassThru
+    Wait-Until 'the game has the focus' { (Get-WindowPid ([Win]::GetForegroundWindow())) -eq $game.Id }
+    # Long enough for Tabesh to notice the game and take Alt+W.
+    Start-Sleep 4
+    foreach ($key in 0x12, 0x57) { [Win]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+    foreach ($key in 0x57, 0x12) { [Win]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+    $menu = [Win]::FindWindow([NullString]::Value, 'Tabesh Cheats')
+    Wait-Until 'Alt+W opens the cheat menu' { [Win]::IsWindowVisible($menu) }
+    Start-Sleep 2
+    Save-Screenshot 'cheat-menu'
+    $script:root = $menu
+    Invoke-Button 'Invincibility (5 min)'
+    $script:root = [IntPtr]::Zero
+    try {
+        Wait-Until 'the code is typed into the game' {
+            (Test-Path "$gameDir\GTA5.exe.typed") -and
+            (Get-Content "$gameDir\GTA5.exe.typed" -Raw).Contains("``painkiller`r")
+        }
+    }
+    finally {
+        Write-Host "::notice::typed into the game: $((Get-Content "$gameDir\GTA5.exe.typed" -Raw -ErrorAction SilentlyContinue) -replace '\s', ' ')"
+    }
+    if ([Win]::IsWindowVisible($menu)) { throw 'The menu stayed over the game.' }
+    Stop-Process $game
+    Start-Sleep 4
+    Invoke-Button 'Library'
+
     # "Overlay in true full screen": one button installs RivaTuner, and a game
     # that takes the whole screen then gets the overlay drawn inside it.
     # The page does not redraw while a game covers it; give it time to catch up
@@ -468,8 +534,8 @@ try {
     Start-Sleep 1
     Save-Screenshot 'game-overlay'
     Invoke-Button 'Cheats'
-    Wait-Until 'cheats are marked as coming soon' {
-        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Coming soon' }
+    Wait-Until 'the cheats tab offers the in-game menu' {
+        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Open the menu' }
     }
     Invoke-Button 'Customize'
     Invoke-Button 'Small'

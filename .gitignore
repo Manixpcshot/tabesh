@@ -28,3 +28,12 @@ src-tauri/gen
 
 # Release files assembled by CI
 dist
+
+# The Muck plugin's build (see scripts/build-muck.ps1)
+mods/muck/bepinex/
+mods/muck/payload/
+mods/muck/out/
+mods/muck/bin/
+mods/muck/obj/
+mods/muck/test/bin/
+mods/muck/test/obj/

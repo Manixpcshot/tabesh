@@ -1,7 +1,7 @@
 //! User preferences, stored as JSON in the app's config directory.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 use tabesh_core::display::Previous;
@@ -20,6 +20,8 @@ pub struct Settings {
     pub fill_screen: BTreeMap<String, Previous>,
     /// Game locations chosen by hand, keyed by game id.
     pub game_paths: BTreeMap<String, PathBuf>,
+    /// Games whose own cheat codes the player has switched on in Tabesh.
+    pub typed_cheats: BTreeSet<String>,
 }
 
 /// App-wide choices.

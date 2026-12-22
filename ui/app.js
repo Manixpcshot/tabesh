@@ -76,18 +76,6 @@ function t(key, values = {}) {
   return text.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
 }
 
-/** Builds an element. Text is always set as text, never parsed as HTML. */
-function h(tag, props = {}, ...children) {
-  const element = document.createElement(tag);
-  for (const [name, value] of Object.entries(props)) {
-    if (name.startsWith("on")) element.addEventListener(name.slice(2), value);
-    else if (name in element && name !== "list") element[name] = value;
-    else element.setAttribute(name, value);
-  }
-  element.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
-  return element;
-}
-
 function toast(message) {
   const element = document.getElementById("toast");
   element.textContent = message;
@@ -252,6 +240,7 @@ function createCard(game) {
       "div",
       { className: "art" },
       h("span", { className: "status" }),
+      h("span", { className: "cheat-badge", hidden: true }),
       h("div", {}, h("h3", { dir: "auto" }), h("p", { className: "source" })),
       h("span", { className: "hours", dir: "auto" }),
     ),
@@ -267,6 +256,9 @@ function updateCard(card, game) {
   card.dataset.status = status;
   dress(card, game);
   card.querySelector(".status").textContent = t(`status.${status}`);
+  const badge = card.querySelector(".cheat-badge");
+  badge.hidden = !game.cheats;
+  badge.textContent = `★ ${t("card.cheats")}`;
   card.querySelector("h3").textContent = nameOf(game);
   card.querySelector(".source").textContent = sourceText(game);
   const hours = card.querySelector(".hours");
@@ -577,49 +569,6 @@ function renderLibrary() {
 }
 
 // ---------- settings controls ----------
-
-function switchControl(label, checked, onchange) {
-  return h(
-    "label",
-    { className: "switch" },
-    h("input", { type: "checkbox", checked, onchange: (e) => onchange(e.target.checked) }),
-    h("span", { className: "track" }),
-    h("span", {}, label),
-  );
-}
-
-/** Names a switch that has no text of its own, for screen readers. */
-function named(control, label) {
-  control.querySelector("input").setAttribute("aria-label", label);
-  return control;
-}
-
-function row(label, control, hint) {
-  return h(
-    "div",
-    { className: "row" },
-    h("div", {}, h("b", {}, label), hint ? h("p", {}, hint) : null),
-    control,
-  );
-}
-
-function segmented(options, selected, onpick) {
-  return h(
-    "div",
-    { className: "segmented" },
-    options.map(([value, label]) =>
-      h(
-        "button",
-        {
-          type: "button",
-          "aria-pressed": String(value === selected),
-          onclick: () => onpick(value),
-        },
-        label,
-      ),
-    ),
-  );
-}
 
 function select(options, selected, onchange) {
   const element = h(
@@ -1378,36 +1327,6 @@ const OVERVIEW = {
     ),
 };
 
-const CHEAT_SWITCHES = [
-  ["god", "F1"],
-  ["materials", "F2"],
-  ["one_hit", "F4"],
-  ["freeze_timer", "F6"],
-];
-const CHEAT_CHOICES = {
-  multiplier: [1, 2, 5, 10, 50],
-  speed: [1, 1.5, 2, 3],
-  game_speed: [0.5, 1, 1.5, 2, 3],
-};
-const CHEAT_STATS = [
-  "max_hp",
-  "hp_regeneration",
-  "lifesteal",
-  "percent_damage",
-  "melee_damage",
-  "ranged_damage",
-  "elemental_damage",
-  "attack_speed",
-  "crit_chance",
-  "engineering",
-  "range",
-  "armor",
-  "dodge",
-  "speed",
-  "luck",
-  "harvesting",
-];
-
 /** What Rust last said about the open game's cheats. */
 let cheats = null;
 
@@ -1437,7 +1356,7 @@ async function changeCheats(command, args) {
 
 function cheatPanel(game) {
   if (cheats?.id !== game.id) return h("p", { className: "hint" }, t("status.checking"));
-  const { id, settings } = cheats;
+  const { id } = cheats;
   if (cheats.install === "no_game") return h("p", { className: "hint" }, t("cheats.noGame"));
   const on = cheats.install === "installed";
   const master = row(
@@ -1446,86 +1365,29 @@ function cheatPanel(game) {
       switchControl("", on, (value) => changeCheats("cheats_enable", { id, on: value })),
       t("cheats.master"),
     ),
-    t(cheats.install === "taken" ? "error.cheats_taken" : "cheats.masterHint"),
+    t(cheatHint(cheats)),
   );
   if (!on) return h("div", { className: "custom" }, master);
 
-  const set = (key, value) => changeCheats("cheats_set", { id, key, value: Number(value) });
-  const act = (action, value) => changeCheats("cheats_action", { id, action, value });
-  // Buttons do something only inside a running game.
-  const button = (label, action, value, wave) =>
-    h(
-      "button",
-      {
-        type: "button",
-        disabled: !(wave ? cheats.in_wave : cheats.in_run),
-        onclick: () => act(action, value),
-      },
-      label,
-    );
-  const status = cheats.connected ? "connected" : cheats.running ? "restart" : "waiting";
-
+  const sections = cheatSections(id, cheats, {
+    t,
+    set: (key, value) => changeCheats("cheats_set", { id, key, value: Number(value) }),
+    act: (action, value) => changeCheats("cheats_action", { id, action, value }),
+    type: (code) => changeCheats("cheats_type", { id, code }),
+  });
+  const status = cheatStatus(id, cheats);
   return h(
     "div",
     { className: "custom" },
     master,
-    h("p", { className: `cheat-status ${status}`, role: "status" }, t(`cheats.${status}`)),
-    CHEAT_SWITCHES.map(([key, hotkey]) =>
-      row(
-        t(`cheat.${key}`),
-        named(
-          switchControl("", settings[key], (value) => set(key, value)),
-          t(`cheat.${key}`),
-        ),
-        `${t(`cheat.${key}.hint`)} (${hotkey})`,
-      ),
-    ),
-    Object.entries(CHEAT_CHOICES).map(([key, values]) =>
-      row(
-        t(`cheat.${key}`),
-        segmented(
-          values.map((value) => [value, `×${value}`]),
-          settings[key],
-          (value) => set(key, value),
-        ),
-      ),
-    ),
-    h("h4", {}, t("cheats.now")),
+    h("p", { className: `cheat-status ${status.split(".")[0]}`, role: "status" }, t(`cheats.${status}`)),
     row(
-      t("cheat.gold"),
-      h(
-        "div",
-        { className: "buttons" },
-        [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
-      ),
-      "F3: +1000",
+      t("cheats.menu"),
+      h("button", { type: "button", onclick: () => call("menu_open", { id }, game) }, t("cheats.menuOpen")),
+      t("cheats.menuHint"),
     ),
-    row(
-      t("cheat.level"),
-      h(
-        "div",
-        { className: "buttons" },
-        [1, 5].map((value) => button(`+${value}`, "level", value, true)),
-      ),
-      `${t("cheat.level.hint")} (F8)`,
-    ),
-    row(
-      t("cheat.wave"),
-      h(
-        "div",
-        { className: "buttons" },
-        button(t("cheat.kill_all"), "kill_all", 0, true),
-        button(t("cheat.end_wave"), "end_wave", 0, true),
-      ),
-      "F7",
-    ),
-    h("h4", {}, t("cheats.stats")),
-    h(
-      "div",
-      { className: "buttons" },
-      CHEAT_STATS.map((stat) => button(`${t(`stat.${stat}`)} +10`, `stat_${stat}`, 10)),
-    ),
-    h("p", { className: "hint" }, t("cheats.warning")),
+    sections.map((section) => [h("h4", {}, `${section.icon}  ${t(`cheats.group.${section.id}`)}`), section.nodes]),
+    h("p", { className: "hint" }, t(`cheats.warning.${cheats.kind}`)),
   );
 }
 

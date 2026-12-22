@@ -297,6 +297,18 @@ nav button[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: 0 18px 50px -22px var(--accent);
 }
+.cheat-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: linear-gradient(135deg, #ffd766, #ff9f43);
+  box-shadow: 0 4px 14px #0008;
+  color: #1a1206;
+  font-size: 12px;
+  font-weight: 800;
+}
 .open {
   position: absolute;
   inset: 0;
@@ -557,6 +569,9 @@ nav button[aria-pressed="true"] {
 .cheat-status.connected {
   border-color: #54d66e;
 }
+.cheat-status.typed {
+  border-color: #54d66e;
+}
 .cheat-status.restart {
   border-color: #f0b64a;
 }
@@ -572,6 +587,9 @@ nav button[aria-pressed="true"] {
 }
 .custom > .buttons {
   margin-top: 14px;
+}
+.buttons.stats {
+  margin-top: 10px;
 }
 
 /* ---------- this PC ---------- */

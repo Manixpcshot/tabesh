@@ -2,6 +2,7 @@
 //! (some on the Epic Games Store too) and started by one executable.
 
 use super::Game;
+use crate::cheats::CheatKind;
 use crate::{stores, Detection, LaunchPlan, ProcessInfo, System};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ pub struct Simple {
     path: &'static str,
     manual: &'static [&'static str],
     anti_cheat: bool,
+    cheats: Option<CheatKind>,
 }
 
 pub const MUCK: Simple = Simple {
@@ -25,6 +27,7 @@ pub const MUCK: Simple = Simple {
     path: "Muck.exe",
     manual: &["Muck.exe"],
     anti_cheat: false,
+    cheats: Some(CheatKind::Unity),
 };
 
 pub const AMONG_US: Simple = Simple {
@@ -35,6 +38,7 @@ pub const AMONG_US: Simple = Simple {
     path: "Among Us.exe",
     manual: &["Among Us.exe"],
     anti_cheat: false,
+    cheats: None,
 };
 
 pub const INZOI: Simple = Simple {
@@ -46,6 +50,7 @@ pub const INZOI: Simple = Simple {
     path: "BlueClient/Binaries/Win64/inZOI-Win64-Shipping.exe",
     manual: &["inZOI.exe", "inZOI-Win64-Shipping.exe"],
     anti_cheat: false,
+    cheats: None,
 };
 
 pub const CS2: Simple = Simple {
@@ -56,6 +61,7 @@ pub const CS2: Simple = Simple {
     path: "game/bin/win64/cs2.exe",
     manual: &["cs2.exe"],
     anti_cheat: true,
+    cheats: None,
 };
 
 pub const DINKUM: Simple = Simple {
@@ -66,6 +72,7 @@ pub const DINKUM: Simple = Simple {
     path: "Dinkum.exe",
     manual: &["Dinkum.exe"],
     anti_cheat: false,
+    cheats: None,
 };
 
 impl Simple {
@@ -114,6 +121,17 @@ impl Game for Simple {
 
     fn anti_cheat(&self) -> bool {
         self.anti_cheat
+    }
+
+    fn cheats(&self) -> Option<CheatKind> {
+        self.cheats
+    }
+
+    fn install_dir(&self, sys: &dyn System) -> Option<PathBuf> {
+        stores::steam_game_dir(sys, self.steam_app_id)
+            .into_iter()
+            .chain(stores::epic_games(sys).into_iter().map(|g| g.install_dir))
+            .find(|dir| self.is_in(dir))
     }
 }
 

@@ -100,6 +100,10 @@ impl Shared {
         self.games().entry(game.id()).or_default().detection = detection;
     }
 
+    pub fn typed_cheats(&self, game_id: &str) -> bool {
+        lock(&self.settings).typed_cheats.contains(game_id)
+    }
+
     pub fn fills_screen(&self, game_id: &str) -> bool {
         lock(&self.settings).fill_screen.contains_key(game_id)
     }

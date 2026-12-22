@@ -86,7 +86,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 fill_screen: shared.fills_screen(game.id()),
                 edits_settings: !files_of(&app, game).is_empty(),
                 anti_cheat: game.anti_cheat(),
-                cheats: game.cheats(),
+                cheats: game.cheats().is_some(),
                 features: game
                     .features()
                     .iter()

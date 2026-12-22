@@ -9,6 +9,7 @@ mod commands;
 mod fps;
 mod helper;
 mod http;
+mod menu;
 mod monitor;
 mod overlay;
 mod playtime;
@@ -16,6 +17,7 @@ mod rtss;
 mod sensors;
 mod settings;
 mod state;
+mod typing;
 mod updater;
 mod windows;
 
@@ -50,9 +52,16 @@ fn main() {
             cheats::refresh_installed(&shared);
             monitor::spawn(shared.clone());
             sensors::spawn(shared.clone());
-            overlay::spawn(shared.clone());
-            app.manage(shared);
+            app.manage(shared.clone());
+            menu::create(app.handle())?;
+            overlay::spawn(app.handle().clone(), shared);
             Ok(())
+        })
+        // The hidden cheat menu must not keep Tabesh running by itself.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
@@ -60,6 +69,10 @@ fn main() {
             cheats::cheats_enable,
             cheats::cheats_set,
             cheats::cheats_action,
+            cheats::cheats_type,
+            menu::menu_state,
+            menu::menu_open,
+            menu::menu_close,
             commands::launch_game,
             commands::set_overlay,
             commands::reset_overlay,
