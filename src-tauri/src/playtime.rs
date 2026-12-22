@@ -71,7 +71,8 @@ impl Playtime {
     pub fn observe(&mut self, game_id: &'static str, running: bool, today: &str) {
         let now = Instant::now();
         if !running {
-            if self.running.remove(game_id).is_some() {
+            // Written when a game closes, and again at each look until it works.
+            if self.running.remove(game_id).is_some() || self.running.is_empty() {
                 self.flush();
             }
             return;

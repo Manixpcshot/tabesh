@@ -273,12 +273,21 @@ try {
     }
     Save-Screenshot 'running'
 
+    # Long enough for the play time check below to be well clear of its minimum.
+    Start-Sleep 5
+
     Stop-Process $game
     Wait-Until 'GTA V is ready again' { (Get-Cards).'gta-v' -eq 'ready' }
 
-    Wait-Until 'the play time of GTA V is saved' {
-        $played = (Get-Content "$config\playtime.json" -Raw | ConvertFrom-Json).'gta-v'
-        $played.seconds -ge 3 -and $played.sessions -eq 1
+    try {
+        Wait-Until 'the play time of GTA V is saved' {
+            $played = (Get-Content "$config\playtime.json" -Raw | ConvertFrom-Json).'gta-v'
+            $played.seconds -ge 3 -and $played.sessions -eq 1
+        }
+    }
+    finally {
+        # An annotation, so a wrong count can be read without the full log.
+        Write-Host "::notice::playtime.json: $((Get-ChildItem $config -Filter 'playtime*' | ForEach-Object { "$($_.Name) $(Get-Content $_.FullName -Raw)" }) -replace '\s+', ' ')"
     }
     Invoke-Button 'Play time'
     Wait-Until 'the play time page is shown' {
@@ -356,6 +365,13 @@ function Stop-Running([string] $path) {
     Wait-Until "$path is closed" { -not (Get-Running $path) }
 }
 
+# A system proxy the way some VPN apps write it, with a trailing slash, which
+# WinHTTP rejects with error 87. Nothing listens there, so Tabesh has to find
+# its own way round both problems.
+$internet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+Set-ItemProperty $internet ProxyServer 'http://127.0.0.1:1/'
+Set-ItemProperty $internet ProxyEnable 1 -Type DWord
+
 $copy = "$work\update\Tabesh.exe"
 New-Item -ItemType Directory -Force (Split-Path $copy) | Out-Null
 Copy-Item $Portable $copy
@@ -407,6 +423,7 @@ if ($canUpdate) {
         Stop-Running $installed
     }
 }
+Set-ItemProperty $internet ProxyEnable 0 -Type DWord
 # Shown on the run's summary page, so a skipped update is not mistaken for a tested one.
 if ($canUpdate) { Write-Host "::notice::Self-update tested: portable and installed copies went from $built to $latest." }
 else { Write-Host "::notice::Self-update not exercised: this build ($built) is not older than $latest." }

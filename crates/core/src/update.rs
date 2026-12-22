@@ -33,6 +33,26 @@ pub fn parse_sha256(digest: &str) -> Option<[u8; 32]> {
     Some(hash)
 }
 
+/// The proxy to use for `https` addresses, as `host:port`, from the text of
+/// Windows' system proxy setting. VPN apps write it in shapes that WinHTTP
+/// rejects, such as `http://127.0.0.1:10809/`. SOCKS proxies are not supported.
+pub fn https_proxy(setting: &str) -> Option<String> {
+    let entries = || setting.split([';', ' ']).filter(|entry| !entry.is_empty());
+    let entry = entries()
+        .find_map(|entry| entry.strip_prefix("https="))
+        .or_else(|| entries().find_map(|entry| entry.strip_prefix("http=")))
+        .or_else(|| entries().find(|entry| !entry.contains('=')))?;
+    let address = match entry.split_once("://") {
+        Some((scheme, _)) if scheme.starts_with("socks") => return None,
+        Some((_, address)) => address,
+        None => entry,
+    };
+    let address = address.trim_end_matches('/');
+    let (host, port) = address.rsplit_once(':')?;
+    let port: u16 = port.parse().ok()?;
+    (!host.is_empty() && !host.contains('/') && port > 0).then(|| address.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +77,30 @@ mod tests {
         assert_eq!(parse_sha256("sha256:abc"), None);
         assert_eq!(parse_sha256(&format!("md5:{}", "0".repeat(64))), None);
         assert_eq!(parse_sha256(&format!("sha256:{}", "+1".repeat(32))), None);
+    }
+
+    #[test]
+    fn cleans_the_system_proxy() {
+        let local = Some("127.0.0.1:10809".to_string());
+        for setting in [
+            "127.0.0.1:10809",
+            "http://127.0.0.1:10809/",
+            " 127.0.0.1:10809/ ",
+            "http=127.0.0.1:1;https=http://127.0.0.1:10809/;socks=127.0.0.1:2",
+            "http=127.0.0.1:10809;socks=127.0.0.1:2",
+        ] {
+            assert_eq!(https_proxy(setting), local, "{setting}");
+        }
+        assert_eq!(https_proxy("[::1]:80"), Some("[::1]:80".to_string()));
+        for setting in [
+            "",
+            "socks=127.0.0.1:2",
+            "socks5://127.0.0.1:2",
+            "127.0.0.1",
+            "127.0.0.1:",
+            ":80",
+        ] {
+            assert_eq!(https_proxy(setting), None, "{setting}");
+        }
     }
 }
