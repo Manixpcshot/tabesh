@@ -1,78 +1,60 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
+<html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Tabesh — تابش</title>
+    <title>Tabesh</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <header>
-      <div class="brand">
+    <!-- Window controls stay on the right in both languages, as in Windows. -->
+    <header class="titlebar" dir="ltr" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
         <img src="assets/logo.png" alt="" />
-        <div>
-          <h1>TABESH</h1>
-          <p>تابش · لانچر و اورلی بازی</p>
-        </div>
+        <span>TABESH</span>
       </div>
-      <div class="chips">
-        <span class="chip">RAM <b id="ram" dir="ltr">—</b></span>
-        <span class="chip muted" id="version" dir="ltr"></span>
+      <nav>
+        <button type="button" data-page="library" data-i18n="nav.library"></button>
+        <button type="button" data-page="settings" data-i18n="nav.settings"></button>
+      </nav>
+      <div class="spacer" data-tauri-drag-region></div>
+      <span class="ram" data-tauri-drag-region>RAM <b id="ram">—</b></span>
+      <div class="window-controls">
+        <button type="button" id="minimize" data-i18n-label="window.minimize">
+          <svg viewBox="0 0 10 10"><path d="M0 5h10" /></svg>
+        </button>
+        <button type="button" id="maximize" data-i18n-label="window.maximize">
+          <svg viewBox="0 0 10 10" class="when-normal"><path d="M.5.5h9v9h-9z" /></svg>
+          <svg viewBox="0 0 10 10" class="when-maximized">
+            <path d="M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" />
+          </svg>
+        </button>
+        <button type="button" id="close" data-i18n-label="window.close">
+          <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg>
+        </button>
       </div>
     </header>
 
-    <main id="games" aria-live="polite">
-      <p class="loading">در حال جستجوی بازی‌ها…</p>
+    <main id="library" class="page">
+      <p class="loading" data-i18n="library.scanning"></p>
+      <section data-group="installed" hidden>
+        <h2><span data-i18n="library.installed"></span> <small></small></h2>
+        <div class="grid"></div>
+      </section>
+      <section data-group="missing" hidden>
+        <h2><span data-i18n="library.missing"></span> <small></small></h2>
+        <div class="grid"></div>
+      </section>
     </main>
 
-    <footer>
-      برای دیدن اورلی، بازی را روی <b>Borderless</b> یا <b>Windowed</b> بگذارید. Tabesh چیزی داخل
-      بازی تزریق نمی‌کند و باید هنگام بازی باز بماند.
-    </footer>
+    <main id="settings" class="page" hidden>
+      <aside></aside>
+      <div class="panel"></div>
+    </main>
 
     <div id="toast" role="status"></div>
 
-    <template id="card">
-      <article class="card">
-        <div class="art">
-          <span class="status"></span>
-          <div class="heading">
-            <h2 dir="ltr"></h2>
-            <p class="source" dir="rtl"></p>
-          </div>
-        </div>
-        <div class="body">
-          <p class="note"></p>
-          <div class="actions">
-            <button class="play" type="button"></button>
-            <label class="switch">
-              <input class="enabled" type="checkbox" />
-              <span class="track"></span>
-              اورلی
-            </label>
-          </div>
-          <details>
-            <summary>تنظیمات اورلی</summary>
-            <div class="settings">
-              <span>جایگاه</span>
-              <div class="corners" dir="ltr">
-                <button type="button" data-corner="top-left" aria-label="بالا چپ"></button>
-                <button type="button" data-corner="top-right" aria-label="بالا راست"></button>
-                <button type="button" data-corner="bottom-left" aria-label="پایین چپ"></button>
-                <button type="button" data-corner="bottom-right" aria-label="پایین راست"></button>
-              </div>
-              <span>شفافیت</span>
-              <input class="opacity" type="range" min="30" max="100" step="5" dir="ltr" />
-              <span>ویجت‌ها</span>
-              <div class="widgets"></div>
-              <button class="preview" type="button">پیش‌نمایش روی دسکتاپ</button>
-            </div>
-          </details>
-          <ul class="features"></ul>
-        </div>
-      </article>
-    </template>
-
+    <script src="i18n.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

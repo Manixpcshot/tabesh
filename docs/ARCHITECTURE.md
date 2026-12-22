@@ -19,19 +19,25 @@ scripts/           End-to-end smoke test run by CI on the built executables.
 ## Add a game
 
 1. Implement `Game` in `crates/core/src/games/<name>.rs` and add it to `catalog()`.
-2. Add card art as `ui/assets/<id>.jpg`, and a `.card[data-game="<id>"]` rule in
-   `ui/styles.css` for its accent colour.
-3. Optionally give it an overlay accent in `accent()` in `src-tauri/src/overlay.rs`.
+   `manual_executables()` lists what a user may point Tabesh at.
+2. Add card art as `ui/assets/<id>.jpg` and its colour to `GAME_COLORS` in `ui/app.js`
+   and `accent()` in `src-tauri/src/overlay.rs`.
 
-The card, launch button, overlay toggle and settings come from the catalog.
+The card, launch button, manual location, overlay toggle and settings come from the
+catalog.
 
 ## Add a widget
 
 Implement `Widget` in `crates/core/src/widgets.rs` and add it to `widgets()`. If it
-needs a new reading, add a field to `Metrics` and fill it in `windows::metrics()`.
-It appears in every game's settings automatically, switched on. Slow readings (network
-latency, temperatures) should be sampled on a background thread, not in `metrics()`,
-which runs on the UI and overlay threads.
+needs a new reading, add a field to `Metrics` and fill it in the overlay's `update()`.
+Name it (`widget.<id>`) in `ui/i18n.js` and give it a sample in `drawPreview()` in
+`ui/app.js`. It appears in every game's settings, switched off. Slow readings (network
+latency, temperatures) should be sampled on a background thread.
+
+## Languages
+
+All interface text lives in `ui/i18n.js`; English is the default and Persian the
+second. Rust sends codes (notes, errors), not sentences.
 
 ## Game-specific tools and mods
 

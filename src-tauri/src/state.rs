@@ -1,17 +1,21 @@
 //! State shared between the UI commands, the game monitor and the overlay.
 
-use crate::settings::{OverlaySettings, Settings};
+use crate::settings::{OverlaySettings, Preferences, Settings};
+use crate::windows::WinSystem;
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tabesh_core::Detection;
+use tabesh_core::{Detection, Game};
 
 /// What the monitor last saw for one game.
 #[derive(Debug, Clone, Default)]
 pub struct GameState {
     pub detection: Detection,
     pub pids: Vec<u32>,
+    /// When the game was first seen running.
+    pub since: Option<Instant>,
 }
 
 pub struct Shared {
@@ -36,24 +40,40 @@ impl Shared {
         lock(&self.games)
     }
 
+    pub fn preferences(&self) -> Preferences {
+        lock(&self.settings).preferences.clone()
+    }
+
     pub fn overlay_settings(&self, game_id: &str) -> OverlaySettings {
-        lock(&self.settings)
+        let mut overlay = lock(&self.settings)
             .overlays
             .get(game_id)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        overlay.sanitize();
+        overlay
     }
 
-    pub fn set_overlay_settings(
-        &self,
-        game_id: &str,
-        mut overlay: OverlaySettings,
-    ) -> std::io::Result<()> {
-        let range = crate::settings::OPACITY_RANGE;
-        overlay.opacity = overlay.opacity.clamp(*range.start(), *range.end());
+    pub fn game_path(&self, game_id: &str) -> Option<PathBuf> {
+        lock(&self.settings).game_paths.get(game_id).cloned()
+    }
+
+    /// Changes the settings and writes them to disk.
+    pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> io::Result<()> {
         let mut settings = lock(&self.settings);
-        settings.overlays.insert(game_id.to_owned(), overlay);
+        change(&mut settings);
         settings.save(&self.settings_path)
+    }
+
+    /// Looks for a game now, honouring a location chosen by the user.
+    pub fn detect(&self, game: &dyn Game) -> Detection {
+        tabesh_core::detect(game, &WinSystem, self.game_path(game.id()).as_deref())
+    }
+
+    /// Detects and remembers, so the UI updates without waiting for the monitor.
+    pub fn refresh(&self, game: &dyn Game) {
+        let detection = self.detect(game);
+        self.games().entry(game.id()).or_default().detection = detection;
     }
 
     /// Show a game's overlay on the desktop for a few seconds.

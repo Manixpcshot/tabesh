@@ -1,6 +1,7 @@
 # End-to-end check of the built app on Windows, without the real games:
-# fake installs -> cards say "ready"; a fake GTA5.exe -> "running" and the
-# overlay appears over it without taking focus or clicks. Meant for CI runners:
+# fake installs -> cards say "Ready"; a fake GTA5.exe -> "Running" and the
+# overlay appears over it without taking focus or clicks; the hotkey and the
+# custom title bar buttons work. Meant for CI runners:
 # it writes to HKCU and the Tabesh settings folder.
 param(
     [Parameter(Mandatory)] [string] $Portable,
@@ -26,9 +27,16 @@ Set-ItemProperty HKCU:\Software\Valve\Steam -Name SteamPath -Value $steam
 New-File "$work\pf86\Minecraft Launcher\MinecraftLauncher.exe"
 New-File "$work\appdata\.minecraft\versions\1.21.4\1.21.4.jar"
 
-# Overlay already switched on for GTA V.
+# Brotato outside any store, located by hand.
+New-File "$work\Portable\Brotato\Brotato.exe"
+
+# Overlay already switched on for GTA V, with every widget.
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
-New-File "$config\settings.json" '{"overlays":{"gta-v":{"enabled":true,"corner":"top-right"}}}'
+$settings = @{
+    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('ram', 'cpu', 'session', 'clock') } }
+    game_paths = @{ brotato = "$work\Portable\Brotato" }
+}
+New-File "$config\settings.json" ($settings | ConvertTo-Json -Depth 5)
 
 # A stand-in game: a borderless window from an executable called GTA5.exe.
 $gameDir = New-Item -ItemType Directory -Force "$work\fake"
@@ -66,6 +74,9 @@ public static class Win {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT rect);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
@@ -99,28 +110,55 @@ function Wait-Until([string] $what, [scriptblock] $condition) {
     throw "Timed out waiting for: $what"
 }
 
+function Get-Elements {
+    $app.Refresh()
+    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return @() }
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    $window.FindAll(
+        [System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+}
+
 # Reads the cards the way a screen reader does: each card's status comes just
 # before its title. (WebView2 ignores remote-debugging overrides when elevated,
 # as CI runners are, so UI Automation is the way in.)
 function Get-Cards {
-    $app.Refresh()
-    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return @{} }
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    $elements = $window.FindAll(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        [System.Windows.Automation.Condition]::TrueCondition)
-    $statuses = @{ 'نصب نیست' = 'not_installed'; 'آمادهٔ اجرا' = 'ready'; 'در حال اجرا' = 'running' }
+    $statuses = @{ 'Not installed' = 'not_installed'; 'Ready' = 'ready'; 'Running' = 'running' }
     $cards = @{}
     $status = $null
-    foreach ($element in $elements) {
+    foreach ($element in Get-Elements) {
         $name = "$($element.Current.Name)".Trim()
         if ($statuses.ContainsKey($name) -and $element.Current.ControlType -eq [System.Windows.Automation.ControlType]::Text) {
             $status = $statuses[$name]
         }
         elseif ($name -eq 'GTA V') { $cards['gta-v'] = $status }
         elseif ($name -eq 'Minecraft Java') { $cards['minecraft-java'] = $status }
+        elseif ($name -eq 'Brotato') { $cards['brotato'] = $status }
     }
     $cards
+}
+
+function Invoke-Button([string] $name) {
+    Wait-Until "button '$name'" {
+        $button = Get-Elements | Where-Object {
+            "$($_.Current.Name)".Trim() -eq $name -and
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button
+        } | Select-Object -First 1
+        if (-not $button) { return $false }
+        # Buttons with a pressed state (the tabs) are toggles to UI Automation.
+        $pattern = $null
+        if ($button.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref] $pattern)) {
+            $pattern.Invoke()
+        }
+        else { $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+        $true
+    }
+}
+
+function Send-OverlayHotkey {
+    # Ctrl + Shift + O
+    foreach ($key in 0x11, 0x10, 0x4F) { [Win]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+    foreach ($key in 0x4F, 0x10, 0x11) { [Win]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
 }
 
 $saved = @{ APPDATA = $env:APPDATA; PF86 = ${env:ProgramFiles(x86)}; ProgramData = $env:ProgramData }
@@ -136,9 +174,9 @@ try {
     ${env:ProgramFiles(x86)} = $saved.PF86
     $env:ProgramData = $saved.ProgramData
 
-    Wait-Until 'both fake installs are ready' {
+    Wait-Until 'all three fake installs are ready' {
         $cards = Get-Cards
-        $cards.'gta-v' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready'
+        $cards.'gta-v' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready' -and $cards.'brotato' -eq 'ready'
     }
     Start-Sleep 2
     Save-Screenshot 'launcher'
@@ -165,6 +203,11 @@ try {
     $centre.Y = ($rect.Top + $rect.Bottom) / 2
     if ((Get-WindowPid ([Win]::WindowFromPoint($centre))) -ne $game.Id) { throw 'The overlay is not click-through.' }
 
+    Send-OverlayHotkey
+    Wait-Until 'the hotkey hides the overlay' { -not [Win]::IsWindowVisible($overlay) }
+    Send-OverlayHotkey
+    Wait-Until 'the hotkey shows it again' { [Win]::IsWindowVisible($overlay) }
+
     # Tabesh is hidden behind the game, and a hidden WebView does not refresh its
     # accessibility tree. Minimising the game reveals it; the overlay must go too.
     $game.Refresh()
@@ -175,6 +218,26 @@ try {
 
     Stop-Process $game
     Wait-Until 'GTA V is ready again' { (Get-Cards).'gta-v' -eq 'ready' }
+
+    # The custom title bar drives the real window.
+    $app.Refresh()
+    $main = $app.MainWindowHandle
+    Invoke-Button 'Maximize'
+    Wait-Until 'the window is maximised' { [Win]::IsZoomed($main) }
+    Start-Sleep 1
+    Save-Screenshot 'maximised'
+    Invoke-Button 'Settings'
+    Invoke-Button 'Overlay'
+    Start-Sleep 1
+    Save-Screenshot 'settings'
+    Invoke-Button 'Maximize'
+    Wait-Until 'the window is restored' { -not [Win]::IsZoomed($main) }
+    Invoke-Button 'Minimize'
+    Wait-Until 'the window is minimised' { [Win]::IsIconic($main) }
+    [Win]::ShowWindow($main, 9) | Out-Null # SW_RESTORE
+    Start-Sleep 1
+    Invoke-Button 'Close'
+    Wait-Until 'Tabesh exits' { $app.HasExited }
 }
 finally {
     if ($game -and -not $game.HasExited) { Stop-Process $game -Force }

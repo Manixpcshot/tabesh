@@ -23,6 +23,7 @@ fn main() {
                 let _ = window.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let shared = Arc::new(state::Shared::load(settings_path));
@@ -35,7 +36,12 @@ fn main() {
             commands::snapshot,
             commands::launch_game,
             commands::set_overlay,
+            commands::reset_overlay,
+            commands::apply_overlay_to_all,
             commands::preview_overlay,
+            commands::set_preferences,
+            commands::pick_game_path,
+            commands::clear_game_path,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Tabesh");

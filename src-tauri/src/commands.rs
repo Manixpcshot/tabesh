@@ -1,26 +1,23 @@
-//! The API the web UI calls.
+//! The API the web UI calls. Errors are codes that the UI translates.
 
-use crate::settings::OverlaySettings;
+use crate::settings::{OverlaySettings, Preferences};
 use crate::state::Shared;
 use crate::windows;
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Arc;
-use tabesh_core::widgets::{widgets, Metrics};
-use tabesh_core::{catalog, find_game, GameStatus};
-use tauri::{AppHandle, State};
+use tabesh_core::widgets::{find_widget, widgets};
+use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
+use tauri::{AppHandle, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
 pub struct Snapshot {
     version: String,
     ram: Option<String>,
-    widgets: Vec<WidgetView>,
+    preferences: Preferences,
+    widgets: Vec<&'static str>,
     games: Vec<GameView>,
-}
-
-#[derive(Serialize)]
-struct WidgetView {
-    id: &'static str,
-    name: &'static str,
 }
 
 #[derive(Serialize)]
@@ -31,19 +28,21 @@ struct GameView {
     status: Option<&'static str>,
     source: Option<&'static str>,
     note: Option<&'static str>,
+    manual_path: Option<PathBuf>,
+    executables: &'static [&'static str],
     overlay: OverlaySettings,
     features: Vec<FeatureView>,
 }
 
 #[derive(Serialize)]
 struct FeatureView {
-    title: &'static str,
+    kind: &'static str,
     available: bool,
 }
 
 #[tauri::command]
 pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
-    let metrics: Metrics = windows::metrics();
+    let metrics = windows::metrics();
     let games = catalog()
         .iter()
         .map(|&game| {
@@ -57,13 +56,21 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                         .as_str()
                 }),
                 source: installation.map(|i| i.source),
-                note: state.as_ref().and_then(|s| s.detection.note),
+                note: state
+                    .as_ref()
+                    .and_then(|s| s.detection.note)
+                    .map(|n| n.code()),
+                manual_path: shared.game_path(game.id()),
+                executables: game.manual_executables(),
                 overlay: shared.overlay_settings(game.id()),
                 features: game
                     .features()
                     .iter()
                     .map(|f| FeatureView {
-                        title: f.title,
+                        kind: match f.kind {
+                            FeatureKind::Training => "training",
+                            FeatureKind::Mods => "mods",
+                        },
                         available: f.available,
                     })
                     .collect(),
@@ -73,53 +80,131 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
 
     Snapshot {
         version: app.package_info().version.to_string(),
-        ram: widgets()
-            .iter()
-            .find(|w| w.id() == "ram")
+        ram: find_widget("ram")
             .and_then(|w| w.read(&metrics))
             .map(|r| r.value),
-        widgets: widgets()
-            .iter()
-            .map(|w| WidgetView {
-                id: w.id(),
-                name: w.name(),
-            })
-            .collect(),
+        preferences: shared.preferences(),
+        widgets: widgets().iter().map(|w| w.id()).collect(),
         games,
     }
 }
 
+fn known_game(id: &str) -> Result<&'static dyn Game, String> {
+    find_game(id).ok_or_else(|| "unknown_game".into())
+}
+
+fn saved(result: std::io::Result<()>) -> Result<(), String> {
+    result.map_err(|error| format!("save_failed:{error}"))
+}
+
 #[tauri::command]
 pub fn launch_game(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
-    let game = find_game(&id).ok_or("بازی ناشناخته است.")?;
-    let state = shared.games().get(game.id()).cloned().unwrap_or_default();
-    if !state.pids.is_empty() {
-        return Err("بازی همین حالا در حال اجراست.".into());
+    let game = known_game(&id)?;
+    let running = shared
+        .games()
+        .get(game.id())
+        .is_some_and(|s| !s.pids.is_empty());
+    if running {
+        return Err("already_running".into());
     }
     // Re-detect so an uninstall since the last scan is not launched.
-    let installation = game
-        .detect(&windows::WinSystem)
-        .installation
-        .ok_or("بازی نصب نیست.")?;
-    windows::launch(&installation.launch)
-        .map_err(|code| format!("اجرای لانچر ناموفق بود (کد {code})."))
+    let installation = shared.detect(game).installation.ok_or("not_installed")?;
+    windows::launch(&installation.launch).map_err(|code| format!("launch_failed:{code}"))
 }
 
 #[tauri::command]
 pub fn set_overlay(
     id: String,
-    overlay: OverlaySettings,
+    mut overlay: OverlaySettings,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
-    let game = find_game(&id).ok_or("بازی ناشناخته است.")?;
-    shared
-        .set_overlay_settings(game.id(), overlay)
-        .map_err(|error| format!("ذخیرهٔ تنظیمات ناموفق بود: {error}"))
+    let game = known_game(&id)?;
+    overlay.sanitize();
+    saved(shared.update_settings(|s| {
+        s.overlays.insert(game.id().into(), overlay);
+    }))
+}
+
+/// Back to the default look; whether the overlay is on is kept.
+#[tauri::command]
+pub fn reset_overlay(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let game = known_game(&id)?;
+    let overlay = OverlaySettings {
+        enabled: shared.overlay_settings(game.id()).enabled,
+        ..OverlaySettings::default()
+    };
+    saved(shared.update_settings(|s| {
+        s.overlays.insert(game.id().into(), overlay);
+    }))
+}
+
+/// Copies one game's overlay look to every game, keeping each on/off switch.
+#[tauri::command]
+pub fn apply_overlay_to_all(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let source = shared.overlay_settings(known_game(&id)?.id());
+    saved(shared.update_settings(|s| {
+        for game in catalog() {
+            let target = s.overlays.entry(game.id().into()).or_default();
+            *target = OverlaySettings {
+                enabled: target.enabled,
+                ..source.clone()
+            };
+        }
+    }))
 }
 
 #[tauri::command]
 pub fn preview_overlay(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
-    let game = find_game(&id).ok_or("بازی ناشناخته است.")?;
-    shared.start_preview(game.id());
+    shared.start_preview(known_game(&id)?.id());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_preferences(
+    preferences: Preferences,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<(), String> {
+    saved(shared.update_settings(|s| s.preferences = preferences))
+}
+
+/// Asks the user where a game is. Returns `false` if they cancel. Async, because
+/// a blocking dialog must not run on the main thread.
+#[tauri::command]
+pub async fn pick_game_path(
+    id: String,
+    folder: bool,
+    app: AppHandle,
+    window: WebviewWindow,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<bool, String> {
+    let game = known_game(&id)?;
+    let dialog = app.dialog().file().set_parent(&window);
+    let picked = if folder {
+        dialog.blocking_pick_folder()
+    } else {
+        dialog.add_filter("Game (*.exe)", &["exe"]).blocking_pick_file()
+    };
+    let Some(picked) = picked else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|_| "invalid_path")?;
+    if locate_manual(game, &path).is_none() {
+        return Err("invalid_path".into());
+    }
+    saved(shared.update_settings(|s| {
+        s.game_paths.insert(game.id().into(), path);
+    }))?;
+    shared.refresh(game);
+    Ok(true)
+}
+
+/// Returns a game to automatic detection.
+#[tauri::command]
+pub fn clear_game_path(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let game = known_game(&id)?;
+    saved(shared.update_settings(|s| {
+        s.game_paths.remove(game.id());
+    }))?;
+    shared.refresh(game);
     Ok(())
 }

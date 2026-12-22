@@ -3,45 +3,67 @@
 //! It is an ordinary topmost, click-through window that never takes focus.
 //! Nothing is injected into the game, so it works with windowed and borderless
 //! modes (not exclusive fullscreen) and does not interact with anti-cheat.
+//! A global hotkey hides and shows it.
 
-use crate::settings::OverlaySettings;
+use crate::settings::{Hotkey, OverlaySettings};
 use crate::state::Shared;
-use crate::windows::{self, wide};
+use crate::windows::{self, wide, CpuSampler};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use tabesh_core::overlay::{place, Rect};
-use tabesh_core::widgets::{widgets, Reading};
+use tabesh_core::widgets::{find_widget, Reading};
 use tabesh_core::{catalog, find_game, Game};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_F10,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const TICK_MS: u32 = 500;
-/// Unscaled (96 DPI) measurements.
+const TIMER: usize = 1;
+const HOTKEY: i32 = 1;
+/// Unscaled (96 DPI, 100% size) measurements.
 const WIDTH: i32 = 250;
 const PADDING: i32 = 14;
 const HEADER: i32 = 22;
-const LINE: i32 = 44;
-const MARGIN: i32 = 16;
+const ROW: i32 = 24;
+const BAR: i32 = 14;
+const GAP: i32 = 6;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+/// Set by the hotkey.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Everything needed to paint the panel.
 #[derive(Default)]
 struct Frame {
-    title: String,
+    /// `None` when the title is switched off.
+    title: Option<String>,
     accent: u32,
+    background: u32,
+    show_bars: bool,
     readings: Vec<Reading>,
     scale: f32,
 }
 
+/// Overlay-thread state.
+#[derive(Default)]
+struct Local {
+    cpu: CpuSampler,
+    load: Option<f32>,
+    hotkey: Option<Hotkey>,
+    interval: u32,
+}
+
 thread_local! {
     static FRAME: RefCell<Frame> = RefCell::default();
+    static LOCAL: RefCell<Local> = RefCell::default();
 }
 
 pub fn spawn(shared: Arc<Shared>) {
@@ -87,7 +109,8 @@ fn run() {
         if window.is_null() {
             return;
         }
-        SetTimer(window, 1, TICK_MS, None);
+        SetTimer(window, TIMER, 500, None);
+        apply_preferences(window);
         let mut message: MSG = std::mem::zeroed();
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
             TranslateMessage(&message);
@@ -104,6 +127,13 @@ unsafe extern "system" fn window_proc(
 ) -> LRESULT {
     match message {
         WM_TIMER => {
+            apply_preferences(window);
+            LOCAL.with_borrow_mut(|local| local.load = local.cpu.sample());
+            update(window);
+            0
+        }
+        WM_HOTKEY => {
+            HIDDEN.fetch_xor(true, Ordering::Relaxed);
             update(window);
             0
         }
@@ -114,6 +144,38 @@ unsafe extern "system" fn window_proc(
         // SAFETY: forwarding the arguments we were given.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
+}
+
+/// Follows changes to the refresh rate and the hotkey.
+fn apply_preferences(window: HWND) {
+    let Some(shared) = SHARED.get() else { return };
+    let preferences = shared.preferences();
+    let interval = preferences.refresh_ms.clamp(250, 2000);
+    LOCAL.with_borrow_mut(|local| {
+        if local.interval != interval {
+            local.interval = interval;
+            // SAFETY: re-arming the timer of our own window.
+            unsafe { SetTimer(window, TIMER, interval, None) };
+        }
+        if local.hotkey != Some(preferences.hotkey) {
+            local.hotkey = Some(preferences.hotkey);
+            HIDDEN.store(false, Ordering::Relaxed);
+            let key = match preferences.hotkey {
+                Hotkey::Off => None,
+                Hotkey::CtrlShiftO => Some((MOD_CONTROL | MOD_SHIFT, u32::from(b'O'))),
+                Hotkey::CtrlAltO => Some((MOD_CONTROL | MOD_ALT, u32::from(b'O'))),
+                Hotkey::CtrlShiftF10 => Some((MOD_CONTROL | MOD_SHIFT, u32::from(VK_F10))),
+            };
+            // SAFETY: the id is ours; registration failing (key taken by
+            // another program) only leaves the hotkey inactive.
+            unsafe {
+                UnregisterHotKey(window, HOTKEY);
+                if let Some((modifiers, key)) = key {
+                    RegisterHotKey(window, HOTKEY, modifiers | MOD_NOREPEAT, key);
+                }
+            }
+        }
+    });
 }
 
 /// Decides whether the overlay should be visible, and where.
@@ -151,7 +213,7 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
             .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))?
     };
     let settings = shared.overlay_settings(game.id());
-    if !settings.enabled {
+    if !settings.enabled || HIDDEN.load(Ordering::Relaxed) {
         return None;
     }
     let mut client = RECT::default();
@@ -177,10 +239,16 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
 fn update(window: HWND) {
     let Some(shared) = SHARED.get() else { return };
     let visible = target(shared).and_then(|(game, settings, rect, game_window)| {
-        let metrics = windows::metrics();
-        let readings: Vec<Reading> = widgets()
+        let mut metrics = windows::metrics();
+        metrics.cpu = LOCAL.with_borrow(|local| local.load);
+        metrics.session = shared
+            .games()
+            .get(game.id())
+            .map(|s| s.since.map_or_else(Default::default, |since| since.elapsed()));
+        let readings: Vec<Reading> = settings
+            .widgets
             .iter()
-            .filter(|w| !settings.hidden_widgets.iter().any(|id| id == w.id()))
+            .filter_map(|id| find_widget(id))
             .filter_map(|w| w.read(&metrics))
             .collect();
         (!readings.is_empty()).then_some((game, settings, rect, game_window, readings))
@@ -191,15 +259,32 @@ fn update(window: HWND) {
         return;
     };
 
-    let scale = monitor_scale(game_window);
+    let scale = monitor_scale(game_window) * f32::from(settings.scale) / 100.0;
     let px = |value: i32| (value as f32 * scale).round() as i32;
-    let height = PADDING * 2 + HEADER + LINE * readings.len() as i32 - 6;
-    let panel = place(rect, (px(WIDTH), px(height)), settings.corner, px(MARGIN));
+    let header = if settings.show_title { HEADER } else { 0 };
+    let rows: i32 = readings
+        .iter()
+        .map(|r| row_height(r, settings.show_bars) + GAP)
+        .sum();
+    let height = PADDING * 2 + header + rows - GAP;
+    let margin = (
+        px(i32::from(settings.margin_x)),
+        px(i32::from(settings.margin_y)),
+    );
+    let panel = place(rect, (px(WIDTH), px(height)), settings.corner, margin);
 
     FRAME.with_borrow_mut(|frame| {
         *frame = Frame {
-            title: format!("TABESH  ·  {}", game.title()),
-            accent: accent(game.id()),
+            title: settings
+                .show_title
+                .then(|| format!("TABESH  ·  {}", game.title())),
+            accent: settings
+                .accent
+                .as_deref()
+                .and_then(color)
+                .unwrap_or_else(|| accent(game.id())),
+            background: color(&settings.background).unwrap_or_else(|| rgb(12, 14, 22)),
+            show_bars: settings.show_bars,
             readings,
             scale,
         };
@@ -227,6 +312,21 @@ fn update(window: HWND) {
     }
 }
 
+fn row_height(reading: &Reading, show_bars: bool) -> i32 {
+    if show_bars && reading.ratio.is_some() {
+        ROW + BAR
+    } else {
+        ROW
+    }
+}
+
+/// Parses `#rrggbb`.
+fn color(hex: &str) -> Option<u32> {
+    let value = u32::from_str_radix(hex.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some(rgb(r, g, b))
+}
+
 fn monitor_scale(window: HWND) -> f32 {
     let (mut x, mut y) = (96, 96);
     // SAFETY: MONITOR_DEFAULTTONEAREST always yields a monitor.
@@ -245,6 +345,7 @@ fn accent(game_id: &str) -> u32 {
     match game_id {
         "gta-v" => rgb(255, 122, 61),
         "minecraft-java" => rgb(84, 214, 110),
+        "brotato" => rgb(240, 182, 74),
         _ => rgb(120, 140, 255),
     }
 }
@@ -316,7 +417,7 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
         bottom: px(top + height),
     };
 
-    fill(client, rgb(12, 14, 22));
+    fill(client, frame.background);
     fill(
         RECT {
             right: px(4),
@@ -330,16 +431,19 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
     unsafe {
         SetBkMode(dc, TRANSPARENT as _);
         let original = SelectObject(dc, small);
-        text(&frame.title, row(PADDING - 4, HEADER), frame.accent, DT_LEFT);
+        let mut top = PADDING;
+        if let Some(title) = &frame.title {
+            text(title, row(PADDING - 4, HEADER), frame.accent, DT_LEFT);
+            top += HEADER;
+        }
 
-        for (index, reading) in frame.readings.iter().enumerate() {
-            let top = PADDING + HEADER + LINE * index as i32;
+        for reading in &frame.readings {
             SelectObject(dc, small);
-            text(reading.label, row(top, 24), rgb(150, 158, 180), DT_LEFT);
+            text(reading.label, row(top, ROW), rgb(150, 158, 180), DT_LEFT);
             SelectObject(dc, large);
-            text(&reading.value, row(top, 24), rgb(240, 243, 252), DT_RIGHT);
-            if let Some(ratio) = reading.ratio {
-                let track = row(top + 28, 6);
+            text(&reading.value, row(top, ROW), rgb(240, 243, 252), DT_RIGHT);
+            if let Some(ratio) = reading.ratio.filter(|_| frame.show_bars) {
+                let track = row(top + ROW + 4, 6);
                 fill(track, rgb(38, 43, 60));
                 let width = (track.right - track.left) as f32 * ratio;
                 fill(
@@ -350,6 +454,7 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
                     frame.accent,
                 );
             }
+            top += row_height(reading, frame.show_bars) + GAP;
         }
 
         SelectObject(dc, original);

@@ -1,16 +1,21 @@
 //! One module per game. To add a game: implement [`Game`] in a new module, list
 //! it in [`catalog`], and give it card art in `ui/`.
 
+mod brotato;
 mod gta_v;
 mod minecraft;
 
-use crate::{Detection, ProcessInfo, System};
+use crate::{Detection, LaunchPlan, ProcessInfo, System};
+use std::path::Path;
 
 pub trait Game: Sync {
     /// Stable identifier used in settings and by the UI.
     fn id(&self) -> &'static str;
     fn title(&self) -> &'static str;
     fn detect(&self, sys: &dyn System) -> Detection;
+    /// Executable names a user may point Tabesh at when detection fails, in
+    /// order of preference.
+    fn manual_executables(&self) -> &'static [&'static str];
     fn is_game_process(&self, process: &ProcessInfo) -> bool;
 
     /// Whether [`ProcessInfo::window_titles`] should be collected for a process
@@ -38,14 +43,30 @@ pub enum FeatureKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Feature {
     pub kind: FeatureKind,
-    pub title: &'static str,
     pub available: bool,
 }
 
 pub fn catalog() -> &'static [&'static dyn Game] {
-    &[&gta_v::GtaV, &minecraft::MinecraftJava]
+    &[&gta_v::GtaV, &minecraft::MinecraftJava, &brotato::Brotato]
 }
 
 pub fn find_game(id: &str) -> Option<&'static dyn Game> {
     catalog().iter().copied().find(|game| game.id() == id)
+}
+
+/// A game location chosen by the user: either a known executable, or a folder
+/// that directly contains one.
+pub fn locate_manual(game: &dyn Game, path: &Path) -> Option<LaunchPlan> {
+    let names = game.manual_executables();
+    let is_known = |file: &Path| {
+        file.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| names.iter().any(|k| n.eq_ignore_ascii_case(k)))
+    };
+    let executable = if path.is_file() {
+        is_known(path).then(|| path.to_path_buf())
+    } else {
+        names.iter().map(|n| path.join(n)).find(|p| p.is_file())
+    };
+    executable.map(LaunchPlan::Executable)
 }

@@ -1,10 +1,10 @@
 //! Background thread that keeps install and running status up to date.
 
 use crate::state::Shared;
-use crate::windows::{self, WinSystem};
+use crate::windows;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
 use tabesh_core::{catalog, running_pids, ProcessInfo};
 
@@ -22,10 +22,13 @@ pub fn spawn(shared: Arc<Shared>) {
         loop {
             let processes = list_processes(&mut system);
             for &game in catalog() {
-                let detection = tick.is_multiple_of(DETECT_EVERY).then(|| game.detect(&WinSystem));
+                let detection = tick
+                    .is_multiple_of(DETECT_EVERY)
+                    .then(|| shared.detect(game));
                 let pids = running_pids(game, &processes);
                 let mut games = shared.games();
                 let state = games.entry(game.id()).or_default();
+                state.since = (!pids.is_empty()).then(|| state.since.unwrap_or_else(Instant::now));
                 state.pids = pids;
                 if let Some(detection) = detection {
                     state.detection = detection;
