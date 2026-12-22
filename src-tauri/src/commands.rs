@@ -49,6 +49,7 @@ struct GameView {
     /// Whether "full screen with overlay" can change the game's own settings.
     edits_settings: bool,
     anti_cheat: bool,
+    cheats: bool,
     features: Vec<FeatureView>,
 }
 
@@ -85,6 +86,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 fill_screen: shared.fills_screen(game.id()),
                 edits_settings: !files_of(&app, game).is_empty(),
                 anti_cheat: game.anti_cheat(),
+                cheats: game.cheats(),
                 features: game
                     .features()
                     .iter()

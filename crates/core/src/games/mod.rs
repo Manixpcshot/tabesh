@@ -9,7 +9,7 @@ mod rockstar;
 mod simple;
 
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub trait Game: Sync {
     /// Stable identifier used in settings and by the UI.
@@ -36,6 +36,16 @@ pub trait Game: Sync {
     /// Whether anti-cheat guards it, so nothing should be loaded into it.
     fn anti_cheat(&self) -> bool {
         false
+    }
+
+    /// Whether Tabesh has cheats for it (see [`crate::cheats`]).
+    fn cheats(&self) -> bool {
+        false
+    }
+
+    /// The folder holding the game's executable, for games Tabesh adds to.
+    fn install_dir(&self, _sys: &dyn System) -> Option<PathBuf> {
+        None
     }
 
     /// Game-specific tools. Listed on the card; none are implemented yet.
