@@ -75,19 +75,36 @@ foreach ($i in 0..((& $v 16) - 1)) {
     if ((& $v $at) -eq $game.Id) { Note "hooked: frames $(& $v ($at + 276)) in $((& $v ($at + 272)) - (& $v ($at + 268))) ms" }
 }
 $entry = (& $v 24) + (& $v 20)
-$text = [Text.Encoding]::ASCII.GetBytes("<C=FF00FF><S=200>TABESH PROBE 123456789<S><C>`0")
 $owner = [Text.Encoding]::ASCII.GetBytes("Tabesh`0")
-$view.WriteArray($entry + 256, $owner, 0, $owner.Length)
-$view.WriteArray($entry + 512, $text, 0, $text.Length)
-$view.Write(32, [uint32]((& $v 32) + 1))
-Start-Sleep 3
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $image = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-[System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-$count = 0
-foreach ($x in 0..($b.Width - 1)) { foreach ($y in 0..200) { $p = $image.GetPixel($x, $y); if ($p.R -gt 180 -and $p.B -gt 180 -and $p.G -lt 80) { $count++ } } }
-Note "screen $($b.Width)x$($b.Height), magenta pixels inside the game: $count"
+function Try-Text([string] $t) {
+    $text = [Text.Encoding]::ASCII.GetBytes("$t`0")
+    $view.WriteArray($entry + 256, $owner, 0, $owner.Length)
+    $view.WriteArray($entry + 512, $text, 0, $text.Length)
+    $view.Write(32, [uint32]((& $v 32) + 1))
+    Start-Sleep 2
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $box = @{}
+    foreach ($x in 0..($b.Width - 1)) { for ($y = 0; $y -lt $b.Height; $y++) {
+        $p = $image.GetPixel($x, $y)
+        $name = if ($p.R -gt 200 -and $p.G -lt 60 -and $p.B -lt 60) { 'red' } elseif ($p.B -gt 200 -and $p.R -lt 60 -and $p.G -lt 60) { 'blue' } elseif ($p.G -gt 200 -and $p.R -lt 60 -and $p.B -lt 60) { 'green' }
+        if ($name) {
+            if (-not $box[$name]) { $box[$name] = @($x, $y, $x, $y) }
+            $r = $box[$name]
+            if ($x -lt $r[0]) { $r[0] = $x }; if ($y -lt $r[1]) { $r[1] = $y }; if ($x -gt $r[2]) { $r[2] = $x }; if ($y -gt $r[3]) { $r[3] = $y }
+        }
+    } }
+    Note "[$t] => $(($box.Keys | Sort-Object | ForEach-Object { "$_ $($box[$_] -join ',')" }) -join ' ; ')"
+}
+Try-Text '<C=FF0000>HHHHHHHHHH<C>'
+Try-Text '<P=0,0><C=FF0000>HHHHHHHHHH<C>'
+Try-Text '<P=500,300><C=FF0000>HHHHHHHHHH<C>'
+Try-Text '<P=-1,-1><C=FF0000>HHHHHHHHHH<C>'
+Try-Text '<P=500,300><S=50><C=FF0000>HHHHHHHHHH<C><S>'
+Try-Text '<P=500,300><S=150><C=FF0000>HHHHHHHHHH<C><S>'
+Try-Text "<P=500,300><C=00FF00>HHHHH<C>`n<C=0000FF>HHHHH<C>"
 Stop-Process $game
 Get-Process RTSS*, Encoder* -ErrorAction SilentlyContinue | Stop-Process -Force
 Write-Host "::notice::$($notes -join '%0A')"
