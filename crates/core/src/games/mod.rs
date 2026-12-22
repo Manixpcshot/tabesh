@@ -8,6 +8,7 @@ mod rdr2;
 mod rockstar;
 mod simple;
 
+use crate::cheats::CheatKind;
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
 use std::path::{Path, PathBuf};
 
@@ -38,9 +39,9 @@ pub trait Game: Sync {
         false
     }
 
-    /// Whether Tabesh has cheats for it (see [`crate::cheats`]).
-    fn cheats(&self) -> bool {
-        false
+    /// How Tabesh can cheat in it, if it can (see [`crate::cheats`]).
+    fn cheats(&self) -> Option<CheatKind> {
+        None
     }
 
     /// The folder holding the game's executable, for games Tabesh adds to.

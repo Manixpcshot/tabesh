@@ -2,6 +2,7 @@
 
 use super::rockstar::{self, Title};
 use super::{Feature, FeatureKind, Game};
+use crate::cheats::{codes, CheatKind};
 use crate::{Detection, ProcessInfo, System};
 
 const EXECUTABLES: [&str; 2] = ["GTA5_Enhanced.exe", "GTA5.exe"];
@@ -41,6 +42,10 @@ impl Game for GtaV {
         EXECUTABLES
             .iter()
             .any(|exe| process.name.eq_ignore_ascii_case(exe))
+    }
+
+    fn cheats(&self) -> Option<CheatKind> {
+        Some(CheatKind::Typed(&codes::GTA_V))
     }
 
     fn features(&self) -> &'static [Feature] {

@@ -2,6 +2,7 @@
 
 use super::rockstar::{self, Title};
 use super::{Feature, FeatureKind, Game};
+use crate::cheats::{codes, CheatKind};
 use crate::{Detection, ProcessInfo, System};
 
 const EXECUTABLE: &str = "RDR2.exe";
@@ -34,6 +35,10 @@ impl Game for Rdr2 {
 
     fn is_game_process(&self, process: &ProcessInfo) -> bool {
         process.name.eq_ignore_ascii_case(EXECUTABLE)
+    }
+
+    fn cheats(&self) -> Option<CheatKind> {
+        Some(CheatKind::Typed(&codes::RDR2))
     }
 
     fn features(&self) -> &'static [Feature] {

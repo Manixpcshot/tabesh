@@ -36,11 +36,19 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   so this switches GTA V, RDR2 or Minecraft to borderless in the game's own settings file
   (backed up, and put back when switched off) and stretches a windowed game over the screen.
   Nothing is injected.
-- **Cheats** (Brotato only for now; single player and local co-op): infinite health and
-  materials, one-hit kills, frozen wave timer, material, movement and game speed multipliers,
-  levels, stats, ending a wave. Switches work live, and in game with F1–F8. The master switch
-  adds an `override.cfg` and a `TabeshCheats` folder to the game and removes them again;
-  no game file is changed and no memory is read. The save is backed up first.
+- **Cheats**, marked with a star in the library. Press <kbd>Alt</kbd>+<kbd>W</kbd> in the game
+  for a menu over it (borderless or windowed mode), or use the game's page. Nothing reads or
+  writes game memory from outside.
+  - **Brotato** (single player and local co-op): health, materials, one-hit kills, wave timer,
+    speeds, levels, stats; also F1–F8 in game. Adds an `override.cfg` and a `TabeshCheats`
+    folder, and backs up the save first.
+  - **Muck** (your own games with friends): god mode, stamina, one hit, speed, jump, coins,
+    stacks, power-ups, time of day. Adds [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1) and a
+    plugin.
+  - **GTA V** and **Red Dead Redemption 2** (story mode only): Tabesh types the games' own
+    cheat codes. Nothing is added to the game. In RDR2 open the cheat code box first.
+
+  Switching a game's cheats off removes everything Tabesh added.
 - **Overlay in true full screen**: one button installs and starts RivaTuner Statistics
   Server, which draws inside the game, so the overlay shows even with the game set to
   Fullscreen. Tabesh starts it when you press Play.
@@ -69,7 +77,7 @@ fine) while you play.
 ## Planned
 
 - Widgets for CPU and GPU temperatures and network latency.
-- Cheats, practice tools and mod support, for single-player only.
+- Practice tools and mod support, for single-player only.
 
 ## Development
 

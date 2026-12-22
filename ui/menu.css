@@ -1,0 +1,285 @@
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("assets/fonts/vazirmatn.woff2") format("woff2");
+  font-weight: 100 900;
+}
+@font-face {
+  font-family: "Rajdhani";
+  src: url("assets/fonts/rajdhani-700.woff2") format("woff2");
+  font-weight: 700;
+}
+:root {
+  color-scheme: dark;
+  --text: #eef0f8;
+  --muted: #949bb4;
+  --line: #ffffff14;
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  display: grid;
+  place-items: center;
+  background: #03040899;
+  color: var(--text);
+  font:
+    14px/1.6 "Segoe UI",
+    "Vazirmatn",
+    system-ui,
+    sans-serif;
+  user-select: none;
+}
+button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 14px;
+  background: #ffffff0f;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+button:focus-visible,
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: min(940px, 94vw);
+  height: min(660px, 90vh);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 20px;
+  background: #0d0f18f5;
+  box-shadow:
+    0 30px 90px #000c,
+    0 0 60px -20px var(--accent);
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--accent) 24%, transparent),
+    transparent 65%
+  );
+}
+.picture {
+  width: 86px;
+  height: 64px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--art) center / cover;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+}
+.title small {
+  color: var(--accent);
+  font:
+    700 13px "Rajdhani",
+    sans-serif;
+  letter-spacing: 0.18em;
+}
+.title h1 {
+  font:
+    700 28px/1.2 "Rajdhani",
+    "Vazirmatn",
+    sans-serif;
+}
+.title p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.title p.connected,
+.title p.typed {
+  color: #54d66e;
+}
+.title p.restart {
+  color: #f0b64a;
+}
+.close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 200px;
+  flex: none;
+  padding: 14px 10px;
+  border-inline-end: 1px solid var(--line);
+  overflow-y: auto;
+}
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-color: transparent;
+  background: none;
+  text-align: start;
+}
+nav button span {
+  width: 20px;
+  color: var(--accent);
+  text-align: center;
+}
+nav button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  font-weight: 700;
+}
+main {
+  flex: 1;
+  padding: 14px 18px;
+  overflow-y: auto;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: auto;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff08;
+}
+.row b {
+  font-weight: 600;
+}
+.row p {
+  color: var(--muted);
+  font-size: 12px;
+}
+code {
+  color: var(--accent);
+  font-family: Consolas, monospace;
+}
+.buttons,
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.segmented {
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.segmented button {
+  border: 0;
+  background: none;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #07080d;
+  font-weight: 700;
+}
+.switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.switch input {
+  position: absolute;
+  opacity: 0;
+}
+.switch > span:last-child:empty {
+  display: none;
+}
+.track {
+  width: 46px;
+  height: 26px;
+  flex: none;
+  border-radius: 99px;
+  background: #ffffff24;
+  transition: background 0.2s;
+}
+.track::after {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.2s;
+}
+.switch input:checked + .track {
+  background: var(--accent);
+}
+.switch input:checked + .track::after {
+  translate: 20px;
+}
+[dir="rtl"] .switch input:checked + .track::after {
+  translate: -20px;
+}
+kbd {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 8px;
+}
+#toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  translate: -50% 20px;
+  padding: 10px 18px;
+  border-radius: 12px;
+  background: #e5484d;
+  opacity: 0;
+  pointer-events: none;
+  transition: 0.2s;
+}
+#toast.visible {
+  opacity: 1;
+  translate: -50% 0;
+}
+[dir="rtl"] .title h1 {
+  text-align: right;
+}
+[dir="rtl"] .segmented button {
+  direction: ltr;
+}

@@ -6,6 +6,7 @@
 //! game can be kept borderless so that it works there too (see [`fill_screen`]).
 //! A global hotkey hides and shows it.
 
+use crate::menu;
 use crate::rtss;
 use crate::settings::{Hotkey, Layout, OverlaySettings, Renderer};
 use crate::state::Shared;
@@ -16,6 +17,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
+use tauri::AppHandle;
 use tabesh_core::overlay::{place, place_free, Rect};
 use tabesh_core::widgets::{find_widget, Reading};
 use tabesh_core::{catalog, find_game, Game};
@@ -30,6 +32,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TIMER: usize = 1;
 const HOTKEY: i32 = 1;
+/// Alt+W, for the cheat menu.
+const MENU_HOTKEY: i32 = 2;
 /// Unscaled (96 DPI, 100% size) measurements.
 const PADDING: i32 = 14;
 const HEADER: i32 = 22;
@@ -42,6 +46,7 @@ const SPACING: i32 = 10;
 const SEE_THROUGH: u32 = rgb(1, 2, 3);
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+static APP: OnceLock<AppHandle> = OnceLock::new();
 /// Set by the hotkey.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 
@@ -74,6 +79,8 @@ struct Local {
     /// Whether a line of ours may be on RTSS's display.
     in_rtss: bool,
     hotkey: Option<Hotkey>,
+    /// Whether Alt+W is registered.
+    menu_key: bool,
     interval: u32,
 }
 
@@ -82,7 +89,8 @@ thread_local! {
     static LOCAL: RefCell<Local> = RefCell::default();
 }
 
-pub fn spawn(shared: Arc<Shared>) {
+pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
+    let _ = APP.set(app);
     let _ = SHARED.set(shared);
     thread::spawn(run);
 }
@@ -144,7 +152,14 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_TIMER => {
             apply_preferences(window);
+            watch_menu(window);
             update(window);
+            0
+        }
+        WM_HOTKEY if wparam == MENU_HOTKEY as WPARAM => {
+            if let (Some(app), Some(shared)) = (APP.get(), SHARED.get()) {
+                menu::toggle(app, shared);
+            }
             0
         }
         WM_HOTKEY => {
@@ -159,6 +174,34 @@ unsafe extern "system" fn window_proc(
         // SAFETY: forwarding the arguments we were given.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
     }
+}
+
+/// Alt+W is taken only where it means something, so that other programs keep
+/// it the rest of the time.
+fn watch_menu(window: HWND) {
+    let (Some(app), Some(shared)) = (APP.get(), SHARED.get()) else {
+        return;
+    };
+    let wanted = menu::watch(app, shared);
+    LOCAL.with_borrow_mut(|local| {
+        if wanted == local.menu_key {
+            return;
+        }
+        // SAFETY: the id is ours.
+        unsafe {
+            if wanted {
+                local.menu_key = RegisterHotKey(
+                    window,
+                    MENU_HOTKEY,
+                    MOD_ALT | MOD_NOREPEAT,
+                    u32::from(b'W'),
+                ) != 0;
+            } else {
+                UnregisterHotKey(window, MENU_HOTKEY);
+                local.menu_key = false;
+            }
+        }
+    });
 }
 
 /// Follows changes to the refresh rate and the hotkey.

@@ -1,66 +1,42 @@
-//! Single-player cheats. Brotato is a Godot game, which reads an `override.cfg`
-//! next to its executable; Tabesh uses that to load one script of its own. No
-//! game file is changed and no memory is touched, and removing the two entries
-//! leaves the game exactly as it was.
+//! Single-player cheats. No game file is changed and no memory is read or
+//! written from outside; what Tabesh adds to a game it can remove again.
+//!
+//! There are three ways in, one per kind of game:
+//!
+//! - [`godot`]: a script the game loads by itself (Brotato).
+//! - [`unity`]: a plugin loaded by BepInEx, the usual mod loader (Muck).
+//! - [`codes`]: the game's own cheat codes, typed for the player (GTA V, RDR2).
 
-use std::path::{Path, PathBuf};
+pub mod codes;
+pub mod godot;
+pub mod unity;
+
+use std::path::Path;
 use std::{fs, io};
 
-const BROTATO_SCRIPT: &str = include_str!("brotato.gd");
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheatKind {
+    Godot,
+    Unity,
+    Typed(&'static codes::Typed),
+}
 
-/// How Tabesh knows an `override.cfg` is its own.
-const MARK: &str = "; Tabesh cheats";
-const OVERRIDE: &str = "override.cfg";
-const FOLDER: &str = "TabeshCheats";
+impl CheatKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Godot => "script",
+            Self::Unity => "plugin",
+            Self::Typed(_) => "typed",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Installed {
     No,
     Yes,
-    /// Another tool or mod owns `override.cfg`; Tabesh leaves it alone.
+    /// Another tool or mod is where Tabesh would go; Tabesh leaves it alone.
     Taken,
-}
-
-/// Where the script keeps `state.json` and `status.json`.
-pub fn folder(game_dir: &Path) -> PathBuf {
-    game_dir.join(FOLDER)
-}
-
-pub fn installed(game_dir: &Path) -> Installed {
-    match fs::read(game_dir.join(OVERRIDE)) {
-        Ok(text) if text.starts_with(MARK.as_bytes()) => Installed::Yes,
-        Ok(_) => Installed::Taken,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Installed::No,
-        Err(_) => Installed::Taken,
-    }
-}
-
-/// Puts the script in place, also over an older copy of itself. Fails with
-/// [`io::ErrorKind::AlreadyExists`] if `override.cfg` is someone else's.
-pub fn install(game_dir: &Path) -> io::Result<()> {
-    if installed(game_dir) == Installed::Taken {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    let folder = folder(game_dir);
-    fs::create_dir_all(&folder)?;
-    let script = folder.join("cheats.gd");
-    fs::write(&script, BROTATO_SCRIPT)?;
-    // Godot paths use forward slashes.
-    let script = script.to_string_lossy().replace('\\', "/");
-    fs::write(
-        game_dir.join(OVERRIDE),
-        format!("{MARK}: switch them off in Tabesh to remove this file.\n\n[autoload]\n\nTabeshCheats=\"*{script}\"\n"),
-    )
-}
-
-pub fn uninstall(game_dir: &Path) -> io::Result<()> {
-    if installed(game_dir) == Installed::Yes {
-        fs::remove_file(game_dir.join(OVERRIDE))?;
-    }
-    match fs::remove_dir_all(folder(game_dir)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
 }
 
 /// Copies a game's save folder, once: an existing `backup` is kept, because it
@@ -96,42 +72,6 @@ fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::system::fake::FakeSystem;
-
-    #[test]
-    fn installs_and_removes_only_its_own_files() {
-        let sys = FakeSystem::new();
-        let exe = sys.file("Brotato/Brotato.exe", "");
-        let game = exe.parent().unwrap();
-        assert_eq!(installed(game), Installed::No);
-        uninstall(game).unwrap();
-
-        install(game).unwrap();
-        install(game).unwrap();
-        assert_eq!(installed(game), Installed::Yes);
-        let config = fs::read_to_string(game.join("override.cfg")).unwrap();
-        assert!(config.contains("[autoload]"));
-        assert!(config.contains("/TabeshCheats/cheats.gd\""));
-        assert!(folder(game).join("cheats.gd").is_file());
-
-        uninstall(game).unwrap();
-        assert_eq!(installed(game), Installed::No);
-        assert!(!folder(game).exists());
-        assert!(exe.is_file());
-    }
-
-    #[test]
-    fn leaves_another_tools_override_alone() {
-        let sys = FakeSystem::new();
-        let config = sys.file("Brotato/override.cfg", "[autoload]\n");
-        let game = config.parent().unwrap();
-        assert_eq!(installed(game), Installed::Taken);
-        assert_eq!(
-            install(game).unwrap_err().kind(),
-            io::ErrorKind::AlreadyExists
-        );
-        uninstall(game).unwrap();
-        assert_eq!(fs::read_to_string(config).unwrap(), "[autoload]\n");
-    }
 
     #[test]
     fn keeps_the_first_backup_of_the_saves() {

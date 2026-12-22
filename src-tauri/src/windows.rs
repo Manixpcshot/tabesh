@@ -307,3 +307,29 @@ pub fn window_titles() -> HashMap<u32, Vec<String>> {
     unsafe { EnumWindows(Some(collect), std::ptr::addr_of_mut!(titles) as LPARAM) };
     titles
 }
+
+/// The first visible, titled window of any of these processes.
+pub fn window_of(pids: &[u32]) -> Option<HWND> {
+    struct Search<'a> {
+        pids: &'a [u32],
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn look(window: HWND, data: LPARAM) -> BOOL {
+        // SAFETY: `data` is the search passed to EnumWindows below.
+        let search = unsafe { &mut *(data as *mut Search) };
+        let mut buffer = [0u16; 2];
+        // SAFETY: the length matches the buffer.
+        let titled = unsafe {
+            IsWindowVisible(window) != 0 && GetWindowTextW(window, buffer.as_mut_ptr(), 2) > 0
+        };
+        if titled && search.pids.contains(&window_pid(window)) {
+            search.found = Some(window);
+            return 0;
+        }
+        1
+    }
+    let mut search = Search { pids, found: None };
+    // SAFETY: the callback only runs during this call, while `search` is borrowed.
+    unsafe { EnumWindows(Some(look), std::ptr::addr_of_mut!(search) as LPARAM) };
+    search.found
+}
