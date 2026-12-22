@@ -44,9 +44,39 @@ pub fn place(target: Rect, size: (i32, i32), anchor: Anchor, margin: (i32, i32))
     }
 }
 
+/// Places a panel of `size` anywhere inside `target`: `spot` is how far along
+/// the free space it sits, in thousandths.
+pub fn place_free(target: Rect, size: (i32, i32), spot: (u16, u16)) -> Rect {
+    let (width, height) = size;
+    let along = |room: i32, part: u16| room.max(0) * i32::from(part.min(1000)) / 1000;
+    Rect {
+        x: target.x + along(target.width - width, spot.0),
+        y: target.y + along(target.height - height, spot.1),
+        width,
+        height,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_freely_without_leaving_the_screen() {
+        let target = Rect {
+            x: 100,
+            y: 0,
+            width: 1000,
+            height: 500,
+        };
+        let at = |spot| {
+            let r = place_free(target, (200, 100), spot);
+            (r.x, r.y)
+        };
+        assert_eq!(at((0, 0)), (100, 0));
+        assert_eq!(at((500, 500)), (500, 200));
+        assert_eq!(at((1000, 5000)), (900, 400));
+    }
 
     #[test]
     fn places_at_each_anchor_of_a_secondary_monitor() {

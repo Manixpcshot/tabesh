@@ -4,15 +4,16 @@ use crate::playtime::Played;
 use crate::sensors::Stats;
 use crate::settings::{OverlaySettings, PageSettings, Preferences};
 use crate::state::Shared;
-use crate::windows;
+use crate::windows::{self, WinSystem};
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tabesh_core::art;
+use tabesh_core::display::{display_files, make_borderless, restore, DisplayFile};
 use tabesh_core::widgets::widgets;
-use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
-use tauri::{AppHandle, State, WebviewWindow};
+use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus, System};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -39,6 +40,7 @@ struct GameView {
     overlay: OverlaySettings,
     page: PageSettings,
     played: Played,
+    fill_screen: bool,
     features: Vec<FeatureView>,
 }
 
@@ -72,6 +74,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 overlay: shared.overlay_settings(game.id()),
                 page: shared.page_settings(game.id()),
                 played: shared.played(game.id()),
+                fill_screen: shared.fills_screen(game.id()),
                 features: game
                     .features()
                     .iter()
@@ -101,12 +104,16 @@ fn known_game(id: &str) -> Result<&'static dyn Game, String> {
     find_game(id).ok_or_else(|| "unknown_game".into())
 }
 
-fn saved(result: std::io::Result<()>) -> Result<(), String> {
+fn saved<T>(result: std::io::Result<T>) -> Result<T, String> {
     result.map_err(|error| format!("save_failed:{error}"))
 }
 
 #[tauri::command]
-pub fn launch_game(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+pub fn launch_game(
+    app: AppHandle,
+    id: String,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<(), String> {
     let game = known_game(&id)?;
     let running = shared
         .games()
@@ -117,7 +124,59 @@ pub fn launch_game(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), Str
     }
     // Re-detect so an uninstall since the last scan is not launched.
     let installation = shared.detect(game).installation.ok_or("not_installed")?;
+    // The game may have been switched back to full screen since; a failure
+    // here must not stop it from starting.
+    if shared.fills_screen(game.id()) {
+        let _ = keep_borderless(&app, game, &shared);
+    }
     windows::launch(&installation.launch).map_err(|code| format!("launch_failed:{code}"))
+}
+
+/// The settings files that decide how `game` uses the screen.
+fn files_of(app: &AppHandle, game: &dyn Game) -> Vec<DisplayFile> {
+    let documents = app.path().document_dir().unwrap_or_default();
+    let appdata = WinSystem.dir("APPDATA").unwrap_or_default();
+    display_files(game.id(), &documents, &appdata)
+}
+
+/// Returns whether one of the game's settings files could be switched.
+fn keep_borderless(app: &AppHandle, game: &dyn Game, shared: &Shared) -> Result<bool, String> {
+    let mut previous = shared.screen_originals(game.id()).unwrap_or_default();
+    let result = make_borderless(&files_of(app, game), &mut previous);
+    // Also after a failure: whatever did change must be remembered.
+    saved(shared.update_settings(|s| {
+        s.fill_screen.insert(game.id().into(), previous);
+    }))?;
+    Ok(saved(result)? > 0)
+}
+
+/// "Full screen with overlay". Games rewrite their settings when they close, so
+/// this is only done while the game is not running.
+#[tauri::command]
+pub fn set_fill_screen(
+    app: AppHandle,
+    id: String,
+    on: bool,
+    shared: State<'_, Arc<Shared>>,
+) -> Result<bool, String> {
+    let game = known_game(&id)?;
+    if shared
+        .games()
+        .get(game.id())
+        .is_some_and(|s| !s.pids.is_empty())
+    {
+        return Err("close_game".into());
+    }
+    if on {
+        return keep_borderless(&app, game, &shared);
+    }
+    if let Some(previous) = shared.screen_originals(game.id()) {
+        saved(restore(&files_of(&app, game), &previous))?;
+    }
+    saved(shared.update_settings(|s| {
+        s.fill_screen.remove(game.id());
+    }))?;
+    Ok(true)
 }
 
 #[tauri::command]

@@ -9,6 +9,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tabesh_core::display::Previous;
 use tabesh_core::widgets::Metrics;
 use tabesh_core::{Detection, Game};
 
@@ -97,6 +98,14 @@ impl Shared {
     pub fn refresh(&self, game: &dyn Game) {
         let detection = self.detect(game);
         self.games().entry(game.id()).or_default().detection = detection;
+    }
+
+    pub fn fills_screen(&self, game_id: &str) -> bool {
+        lock(&self.settings).fill_screen.contains_key(game_id)
+    }
+
+    pub fn screen_originals(&self, game_id: &str) -> Option<Previous> {
+        lock(&self.settings).fill_screen.get(game_id).cloned()
     }
 
     pub fn observe_play(&self, game_id: &'static str, running: bool, today: &str) {

@@ -40,10 +40,18 @@ New-File "$work\Portable\Brotato\Brotato.exe"
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
     preferences = @{ check_updates = $false }
-    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') } }
+    overlays = @{
+        'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') }
+        # Text only, at a dragged spot: top centre.
+        'rdr2' = @{ enabled = $true; show_background = $false; border = $true; font = 'Consolas'; free = @(500, 0); widgets = @('fps', 'cpu', 'clock') }
+    }
     game_paths = @{ brotato = "$work\Portable\Brotato" }
 }
 New-File "$config\settings.json" ($settings | ConvertTo-Json -Depth 5)
+
+# RDR2's display settings, set to exclusive full screen.
+$rdr2Settings = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Rockstar Games\Red Dead Redemption 2\Settings\system.xml'
+New-File $rdr2Settings '<video><windowed value="0" /></video>'
 
 # A stand-in game: a borderless window from an executable called GTA5.exe that
 # presents Direct3D frames (on the software rasteriser, as runners have no GPU).
@@ -87,6 +95,11 @@ class Game : Form {
         var game = new Game { Text = "Fake game", FormBorderStyle = FormBorderStyle.None,
             StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds,
             BackColor = Color.FromArgb(40, 90, 120) };
+        // A copy under this name stands in for a game left in a window.
+        if (Application.ExecutablePath.EndsWith("RDR2.exe")) {
+            game.FormBorderStyle = FormBorderStyle.Sizable;
+            game.Bounds = new Rectangle(60, 60, 800, 600);
+        }
         Application.Run(game);
     }
 }
@@ -94,6 +107,7 @@ class Game : Form {
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:winexe /out:"$gameDir\GTA5.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$gameDir\game.cs"
 if ($LASTEXITCODE) { throw 'Could not compile the fake game.' }
+Copy-Item "$gameDir\GTA5.exe" "$gameDir\RDR2.exe"
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type @'
@@ -112,6 +126,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr window, int index);
 }
 '@
 [Win]::SetProcessDPIAware() | Out-Null
@@ -195,6 +210,18 @@ function Invoke-Button([string] $name) {
             $pattern.Invoke()
         }
         else { $button.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+        $true
+    }
+}
+
+function Invoke-Switch([string] $name) {
+    Wait-Until "switch '$name'" {
+        $switch = Get-Elements | Where-Object {
+            "$($_.Current.Name)".Trim() -eq $name -and
+            $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::CheckBox
+        } | Select-Object -First 1
+        if (-not $switch) { return $false }
+        $switch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
         $true
     }
 }
@@ -294,6 +321,35 @@ try {
         Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Last 14 days' }
     }
     Save-Screenshot 'playtime'
+    Invoke-Button 'Library'
+
+    # "Full screen with overlay": the settings file is switched, and a game left
+    # in a window is stretched over the screen.
+    Invoke-Button 'Open Red Dead Redemption 2'
+    Invoke-Button 'Overlay'
+    Invoke-Switch 'Full screen with overlay'
+    Wait-Until 'RDR2 is set to borderless' { (Get-Content $rdr2Settings -Raw) -match 'windowed value="2"' }
+    $game = Start-Process "$gameDir\RDR2.exe" -PassThru
+    Wait-Until 'the windowed game fills the screen without a frame' {
+        $game.Refresh()
+        if ($game.MainWindowHandle -eq [IntPtr]::Zero) { return $false }
+        $area = New-Object Win+RECT
+        [Win]::GetWindowRect($game.MainWindowHandle, [ref] $area) | Out-Null
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        # -16 is GWL_STYLE, 0xC00000 WS_CAPTION.
+        ([Win]::GetWindowLong($game.MainWindowHandle, -16) -band 0xC00000) -eq 0 -and
+        $area.Left -eq 0 -and $area.Top -eq 0 -and
+        $area.Right -eq $screen.Width -and $area.Bottom -eq $screen.Height
+    }
+    Wait-Until 'the overlay is shown over it' { [Win]::IsWindowVisible($overlay) }
+    Start-Sleep 2
+    Save-Screenshot 'fill-screen'
+    Stop-Process $game
+    Wait-Until 'the overlay is gone' { -not [Win]::IsWindowVisible($overlay) }
+    # The switch refuses until Tabesh has noticed that the game closed.
+    Start-Sleep 4
+    Invoke-Switch 'Full screen with overlay'
+    Wait-Until 'the original RDR2 setting is back' { (Get-Content $rdr2Settings -Raw) -match 'windowed value="0"' }
     Invoke-Button 'Library'
 
     # The custom title bar drives the real window.
