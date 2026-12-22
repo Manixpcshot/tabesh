@@ -10,6 +10,8 @@ let current = null;
 let drawn = "";
 /** The section shown, by game. */
 const picked = new Map();
+/** The player's own picture of the open game, read once each time it opens. */
+let custom = null;
 let toastTimer;
 
 function t(key, values = {}) {
@@ -45,6 +47,7 @@ async function load() {
   const open = await invoke("menu_state");
   if (!open) {
     current = null;
+    custom = null;
     panel.hidden = true;
     return;
   }
@@ -52,8 +55,10 @@ async function load() {
   const [view, snapshot] = await Promise.all([invoke("cheats_view", { id }), invoke("snapshot")]);
   const game = snapshot.games.find((g) => g.id === id);
   language = snapshot.preferences.language === "fa" ? "fa" : "en";
-  const custom = game.page.art ? await invoke("art_url", { id }) : null;
-  current = { id, view, game, art: custom ?? `assets/${id}.jpg` };
+  // Up to 12 MB of picture, so not fetched again at every poll.
+  if (game.page.art && custom?.id !== id) custom = { id, url: await invoke("art_url", { id }) };
+  const art = (game.page.art && custom?.url) || `assets/${id}.jpg`;
+  current = { id, view, game, art };
   render();
 }
 

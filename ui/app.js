@@ -1382,7 +1382,7 @@ async function changeCheats(command, args) {
 }
 
 function cheatPanel(game) {
-  if (cheats?.id !== game.id) return h("p", { className: "hint" }, t("status.checking"));
+  if (cheats?.id !== game.id) return h("p", { className: "hint" }, t("status.scanning"));
   const { id } = cheats;
   if (cheats.install === "no_game") return h("p", { className: "hint" }, t("cheats.noGame"));
   const on = cheats.install === "installed";

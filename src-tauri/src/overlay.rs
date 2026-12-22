@@ -566,8 +566,11 @@ fn rtss_text(
     let game_colour = format!("#{r:02x}{g:02x}{b:02x}");
     let accent = settings.accent.as_deref().unwrap_or(&game_colour);
     let bar = settings.layout == Layout::Bar;
+    // A title in Persian would be only question marks here.
+    let readable = |text: &str| text.chars().all(|c| c.is_ascii() || c == '·');
     let mut lines: Vec<String> = title
         .iter()
+        .map(|title| if readable(title) { title.as_str() } else { "TABESH" })
         .map(|title| tinted(accent, plain(title)))
         .collect();
     lines.extend(readings.iter().map(|r| {
