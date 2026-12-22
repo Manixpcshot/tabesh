@@ -4,7 +4,6 @@
 //! starts it.
 
 use crate::windows::wide;
-use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Memory::*;

@@ -353,8 +353,7 @@ fn plain_text(readings: &[Reading]) -> String {
                 .value
                 .replace('↓', "D")
                 .replace('↑', "U")
-                .replace('—', "-")
-                .replace('·', "-");
+                .replace(['—', '·'], "-");
             format!("{:<9}{value}\n", r.label)
         })
         .collect()
