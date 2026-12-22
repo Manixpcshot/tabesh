@@ -103,7 +103,7 @@ pub fn sync(pids: &[u32]) -> bool {
 pub fn frames(pid: u32) -> Option<Frames> {
     table()?
         .results()
-        .chunks_exact(3)
+        .as_chunks::<3>().0.iter()
         .find(|entry| entry[0].load(Relaxed) == pid)
         .map(|entry| Frames {
             fps: f32::from_bits(entry[1].load(Relaxed)),
@@ -141,7 +141,7 @@ pub fn run(launcher: u32, user: &str) {
                 .filter(|&pid| pid != 0)
                 .collect();
             fps::watch(&pids);
-            for (index, entry) in table.results().chunks_exact(3).enumerate() {
+            for (index, entry) in table.results().as_chunks::<3>().0.iter().enumerate() {
                 let pid = pids.get(index).copied().unwrap_or(0);
                 let stats = fps::stats(pid);
                 entry[0].store(pid, Relaxed);
