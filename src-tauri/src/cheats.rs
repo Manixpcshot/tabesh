@@ -5,7 +5,7 @@
 
 use crate::state::Shared;
 use crate::windows::{self, WinSystem};
-use crate::{menu, typing};
+use crate::{menu, screen, typing};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -106,7 +106,7 @@ fn cheatable(id: &str) -> Result<(&'static dyn Game, CheatKind), String> {
         .ok_or_else(|| "unknown_game".into())
 }
 
-fn game_dir(game: &dyn Game, shared: &Shared) -> Option<PathBuf> {
+pub fn game_dir(game: &dyn Game, shared: &Shared) -> Option<PathBuf> {
     match shared.game_path(game.id()) {
         Some(path) if path.is_file() => path.parent().map(Path::to_path_buf),
         Some(path) => Some(path),
@@ -169,6 +169,17 @@ fn write(path: &Path, cheats: &Cheats) -> io::Result<()> {
 
 fn failed(error: io::Error) -> String {
     format!("cheats_failed:{error}")
+}
+
+/// Whether the player has this game's cheats switched on.
+pub fn active(game: &dyn Game, shared: &Shared) -> bool {
+    match game.cheats() {
+        Some(CheatKind::Typed(_)) => shared.typed_cheats(game.id()),
+        Some(kind) => {
+            game_dir(game, shared).is_some_and(|dir| installed_in(kind, &dir) == Installed::Yes)
+        }
+        None => false,
+    }
 }
 
 /// Rewrites an older copy of the script or plugin after Tabesh was updated.
@@ -262,7 +273,7 @@ pub fn cheats_enable(
 ) -> Result<(), String> {
     let (game, kind) = cheatable(&id)?;
     if let CheatKind::Typed(_) = kind {
-        return shared
+        shared
             .update_settings(|settings| {
                 if on {
                     settings.typed_cheats.insert(id.clone());
@@ -270,7 +281,9 @@ pub fn cheats_enable(
                     settings.typed_cheats.remove(&id);
                 }
             })
-            .map_err(|error| format!("save_failed:{error}"));
+            .map_err(|error| format!("save_failed:{error}"))?;
+        screen::prepare(&app, game, &shared);
+        return Ok(());
     }
     let dir = game_dir(game, &shared).ok_or("not_installed")?;
     // Windows keeps a running game's libraries locked.
@@ -299,7 +312,9 @@ pub fn cheats_enable(
         }
     }
     install_in(kind, &dir).map_err(failed)?;
-    write(&folder_in(kind, &dir).join("state.json"), &Cheats::default()).map_err(failed)
+    write(&folder_in(kind, &dir).join("state.json"), &Cheats::default()).map_err(failed)?;
+    screen::prepare(&app, game, &shared);
+    Ok(())
 }
 
 /// Changes `state.json` of a game that has cheats installed.

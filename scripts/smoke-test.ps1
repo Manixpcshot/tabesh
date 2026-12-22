@@ -39,6 +39,13 @@ New-File "$work\appdata\Brotato\user\save.json" 'before cheats'
 # And Muck.
 New-File "$steam\steamapps\appmanifest_1625450.acf" '"installdir" "Muck"'
 New-File "$steam\steamapps\common\Muck\Muck.exe"
+# A Unity game that was left in exclusive full screen, as Muck starts out.
+New-File "$steam\steamapps\common\Muck\Muck_Data\app.info" "TabeshTest`nMuck"
+$muckKey = 'HKCU:\Software\TabeshTest\Muck'
+Remove-Item -Recurse -Force $muckKey -ErrorAction SilentlyContinue
+New-Item -Force $muckKey | Out-Null
+$save = [Text.Encoding]::UTF8.GetBytes("<PlayerSave><fullscreenMode>0</fullscreenMode></PlayerSave>`0")
+New-ItemProperty $muckKey -Name 'save_h2088338340' -PropertyType Binary -Value $save | Out-Null
 # And CS2 in Steam.
 New-File "$steam\steamapps\appmanifest_730.acf" '"installdir" "Counter-Strike Global Offensive"'
 New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe"
@@ -46,7 +53,8 @@ New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64
 # Overlay already switched on for GTA V, with every widget.
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
-    preferences = @{ check_updates = $false }
+    # Nothing is installed behind the test's back.
+    preferences = @{ check_updates = $false; auto_rtss = $false }
     overlays = @{
         'brotato' = @{ enabled = $true }
         'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') }
@@ -345,7 +353,7 @@ try {
     # in a window is stretched over the screen.
     Invoke-Button 'Open Red Dead Redemption 2'
     Invoke-Button 'Overlay'
-    Invoke-Switch 'Full screen with overlay'
+    # Its overlay is on, so Tabesh took it out of exclusive full screen itself.
     Wait-Until 'RDR2 is set to borderless' { (Get-Content $rdr2Settings -Raw) -match 'windowed value="2"' }
     $game = Start-Process "$gameDir\RDR2.exe" -PassThru
     Wait-Until 'the windowed game fills the screen without a frame' {
@@ -421,6 +429,11 @@ try {
         (Test-Path "$muck\winhttp.dll") -and (Test-Path "$muck\BepInEx\core\BepInEx.dll") -and
         (Test-Path "$muck\BepInEx\plugins\TabeshCheats\TabeshCheats.dll")
     }
+    Wait-Until 'Muck is set to borderless' {
+        $now = Get-ItemProperty $muckKey
+        $now.'Screenmanager Fullscreen mode_h3630240806' -eq 1 -and
+        [Text.Encoding]::UTF8.GetString($now.save_h2088338340).Contains('<fullscreenMode>1<')
+    }
     Invoke-Switch 'God mode'
     Wait-Until 'god mode is in the state file of the plugin' {
         (Get-Content "$muck\BepInEx\plugins\TabeshCheats\state.json" -Raw | ConvertFrom-Json).god
@@ -450,6 +463,13 @@ try {
     Wait-Until 'Alt+W opens the cheat menu' { [Win]::IsWindowVisible($menu) }
     Start-Sleep 2
     Save-Screenshot 'cheat-menu'
+    # Only as big as its panel, so the game stays in sight around it.
+    $area = New-Object Win+RECT
+    [Win]::GetWindowRect($menu, [ref] $area) | Out-Null
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    if ($area.Right - $area.Left -ge $screen.Width -or $area.Bottom - $area.Top -ge $screen.Height) {
+        throw 'The cheat menu covers the whole screen.'
+    }
     $script:root = $menu
     Invoke-Button 'Invincibility (5 min)'
     $script:root = [IntPtr]::Zero

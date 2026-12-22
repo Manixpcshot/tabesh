@@ -104,6 +104,15 @@ impl Shared {
         lock(&self.settings).typed_cheats.contains(game_id)
     }
 
+    /// The player switched the game's screen mode back.
+    pub fn keeps_screen_mode(&self, game_id: &str) -> bool {
+        lock(&self.settings).fill_screen_off.contains(game_id)
+    }
+
+    pub fn rtss_declined(&self) -> bool {
+        lock(&self.settings).rtss_declined
+    }
+
     pub fn fills_screen(&self, game_id: &str) -> bool {
         lock(&self.settings).fill_screen.contains_key(game_id)
     }

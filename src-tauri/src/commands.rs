@@ -2,10 +2,11 @@
 
 use crate::playtime::Played;
 use crate::rtss;
+use crate::screen;
 use crate::sensors::Stats;
 use crate::settings::{OverlaySettings, PageSettings, Preferences, Renderer};
 use crate::state::Shared;
-use crate::windows::{self, WinSystem};
+use crate::windows;
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
@@ -13,9 +14,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use tabesh_core::art;
-use tabesh_core::display::{display_files, make_borderless, restore, DisplayFile};
 use tabesh_core::widgets::widgets;
-use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus, System};
+use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
@@ -84,7 +84,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 page: shared.page_settings(game.id()),
                 played: shared.played(game.id()),
                 fill_screen: shared.fills_screen(game.id()),
-                edits_settings: !files_of(&app, game).is_empty(),
+                edits_settings: screen::can_switch(&app, game, &shared),
                 anti_cheat: game.anti_cheat(),
                 cheats: game.cheats().is_some(),
                 features: game
@@ -151,30 +151,13 @@ pub async fn launch_game(
     }
     // Re-detect so an uninstall since the last scan is not launched.
     let installation = shared.detect(game).installation.ok_or("not_installed")?;
+    screen::prepare(&app, game, &shared);
     // The game may have been switched back to full screen since; a failure
     // here must not stop it from starting.
     if shared.fills_screen(game.id()) {
-        let _ = keep_borderless(&app, game, &shared);
+        let _ = screen::keep_borderless(&app, game, &shared, false);
     }
     windows::launch(&installation.launch).map_err(|code| format!("launch_failed:{code}"))
-}
-
-/// The settings files that decide how `game` uses the screen.
-fn files_of(app: &AppHandle, game: &dyn Game) -> Vec<DisplayFile> {
-    let documents = app.path().document_dir().unwrap_or_default();
-    let appdata = WinSystem.dir("APPDATA").unwrap_or_default();
-    display_files(game.id(), &documents, &appdata)
-}
-
-/// Returns whether one of the game's settings files could be switched.
-fn keep_borderless(app: &AppHandle, game: &dyn Game, shared: &Shared) -> Result<bool, String> {
-    let mut previous = shared.screen_originals(game.id()).unwrap_or_default();
-    let result = make_borderless(&files_of(app, game), &mut previous);
-    // Also after a failure: whatever did change must be remembered.
-    saved(shared.update_settings(|s| {
-        s.fill_screen.insert(game.id().into(), previous);
-    }))?;
-    Ok(saved(result)? > 0)
 }
 
 /// "Full screen with overlay". Games rewrite their settings when they close, so
@@ -195,14 +178,9 @@ pub fn set_fill_screen(
         return Err("close_game".into());
     }
     if on {
-        return keep_borderless(&app, game, &shared);
+        return screen::keep_borderless(&app, game, &shared, false);
     }
-    if let Some(previous) = shared.screen_originals(game.id()) {
-        saved(restore(&files_of(&app, game), &previous))?;
-    }
-    saved(shared.update_settings(|s| {
-        s.fill_screen.remove(game.id());
-    }))?;
+    screen::put_back(&app, game, &shared)?;
     Ok(true)
 }
 
@@ -230,15 +208,21 @@ pub async fn setup_rtss() -> Result<(), String> {
 
 #[tauri::command]
 pub fn set_overlay(
+    app: AppHandle,
     id: String,
     mut overlay: OverlaySettings,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
     let game = known_game(&id)?;
     overlay.sanitize();
+    let switched_on = overlay.enabled && !shared.overlay_settings(game.id()).enabled;
     saved(shared.update_settings(|s| {
         s.overlays.insert(game.id().into(), overlay);
-    }))
+    }))?;
+    if switched_on {
+        screen::prepare(&app, game, &shared);
+    }
+    Ok(())
 }
 
 /// Back to the default look; whether the overlay is on is kept.

@@ -32,6 +32,8 @@ async function run(command, args) {
     const [code, ...detail] = String(error).split(":");
     const known = STRINGS.en[`error.${code}`];
     toast(known ? t(`error.${code}`, { detail: detail.join(":") }) : String(error));
+    // Typing a code closes the menu first; come back to say what went wrong.
+    if (command === "cheats_type") await invoke("menu_open", { id: args.id });
   }
   drawn = "";
   await load();
@@ -135,10 +137,6 @@ function render() {
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") close();
-});
-// A click beside the panel closes it.
-document.addEventListener("mousedown", (event) => {
-  if (event.target === document.body) close();
 });
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 

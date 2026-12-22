@@ -1,6 +1,7 @@
-//! The in-game cheat menu: a see-through window of Tabesh's own, on top of the
-//! game, opened and closed with Alt+W. Nothing is drawn inside the game, so it
-//! needs a game in a window or borderless, not exclusive full screen.
+//! The in-game cheat menu: a window of Tabesh's own, the size of its panel, on
+//! top of the game, opened and closed with Alt+W. Nothing is drawn inside the
+//! game, so it needs a game in a window or borderless, not exclusive full
+//! screen (see [`crate::screen`]).
 
 use crate::state::Shared;
 use crate::windows;
@@ -15,7 +16,14 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+};
+
+/// The panel's size at 96 DPI.
+const WIDTH: i32 = 940;
+const HEIGHT: i32 = 660;
 
 const LABEL: &str = "cheatmenu";
 
@@ -88,24 +96,28 @@ fn show(app: &AppHandle, game: &'static str, behind: HWND) {
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };
-    // Cover the screen the game is on.
+    // In the middle of the screen the game is on.
+    // SAFETY: MONITOR_DEFAULTTOPRIMARY always yields a monitor.
+    let monitor = unsafe { MonitorFromWindow(behind, MONITOR_DEFAULTTOPRIMARY) };
     // SAFETY: plain data.
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-    // SAFETY: the struct's size is set; any window handle is accepted.
+    let (mut dpi, mut unused) = (96, 96);
+    // SAFETY: a live monitor, valid out-pointers and the struct's size set.
     let found = unsafe {
-        GetMonitorInfoW(
-            MonitorFromWindow(behind, MONITOR_DEFAULTTOPRIMARY),
-            &mut info,
-        )
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut unused);
+        GetMonitorInfoW(monitor, &mut info)
     };
     if found != 0 {
         let area = info.rcMonitor;
-        let _ = window.set_position(PhysicalPosition::new(area.left, area.top));
-        let _ = window.set_size(PhysicalSize::new(
-            (area.right - area.left) as u32,
-            (area.bottom - area.top) as u32,
-        ));
+        let (wide, high) = (area.right - area.left, area.bottom - area.top);
+        let width = (WIDTH * dpi as i32 / 96).min(wide * 96 / 100);
+        let height = (HEIGHT * dpi as i32 / 96).min(high * 94 / 100);
+        let position =
+            PhysicalPosition::new(area.left + (wide - width) / 2, area.top + (high - height) / 2);
+        // Moved first, so the size is not rescaled on the way to another screen.
+        let _ = window.set_position(position);
+        let _ = window.set_size(PhysicalSize::new(width as u32, height as u32));
     }
     *open() = Some(Open {
         game,
@@ -119,8 +131,15 @@ fn show(app: &AppHandle, game: &'static str, behind: HWND) {
 pub fn hide(app: &AppHandle, give_back_focus: bool) {
     let Some(was) = open().take() else { return };
     if give_back_focus {
-        // SAFETY: a stale handle only makes the call fail.
-        unsafe { SetForegroundWindow(was.behind as HWND) };
+        let game = was.behind as HWND;
+        // SAFETY: a stale handle only makes these calls fail.
+        unsafe {
+            // A game in exclusive full screen was minimised by the menu.
+            if IsIconic(game) != 0 {
+                ShowWindow(game, SW_RESTORE);
+            }
+            SetForegroundWindow(game);
+        }
     }
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.hide();

@@ -22,6 +22,10 @@ pub struct Settings {
     pub game_paths: BTreeMap<String, PathBuf>,
     /// Games whose own cheat codes the player has switched on in Tabesh.
     pub typed_cheats: BTreeSet<String>,
+    /// Games whose screen mode the player switched back; Tabesh leaves them be.
+    pub fill_screen_off: BTreeSet<String>,
+    /// Installing RivaTuner failed or was declined, so Tabesh stops trying.
+    pub rtss_declined: bool,
 }
 
 /// App-wide choices.
@@ -63,6 +67,11 @@ pub struct Preferences {
     pub wallpaper_dim: u8,
     /// Translucent cards and panels.
     pub glass: bool,
+    /// Switch games with an overlay or cheats from exclusive full screen to
+    /// borderless without being asked.
+    pub auto_borderless: bool,
+    /// Install RivaTuner without being asked, for games with an overlay.
+    pub auto_rtss: bool,
 }
 
 impl Default for Preferences {
@@ -87,6 +96,8 @@ impl Default for Preferences {
             wallpaper: false,
             wallpaper_dim: 65,
             glass: false,
+            auto_borderless: true,
+            auto_rtss: true,
         }
     }
 }
