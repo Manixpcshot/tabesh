@@ -11,6 +11,11 @@ The owner wants every finished change to ship. Once CI is green on the pull requ
 
 Do not merge if CI fails; report it instead.
 
+## Versions
+
+Releases count up one patch at a time (`0.3.x`, from the workflow run number). Do not
+raise the major or minor version in `src-tauri/tauri.conf.json` unless the owner asks.
+
 ## Project
 
 See `docs/ARCHITECTURE.md`. The owner writes in Persian. The app's default language
