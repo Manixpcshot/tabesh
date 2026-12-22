@@ -377,9 +377,21 @@ try {
 
     # "Overlay in true full screen": one button installs RivaTuner, and a game
     # that takes the whole screen then gets the overlay drawn inside it.
-    Invoke-Button 'Open GTA V'
-    Invoke-Button 'Overlay'
-    Invoke-Button 'Set up (installs RivaTuner)'
+    # The page does not redraw while a game covers it; give it time to catch up
+    # before pressing anything, and press again if a press went nowhere.
+    Start-Sleep 3
+    $setUp = 'Set up (installs RivaTuner)'
+    foreach ($attempt in 1..3) {
+        Invoke-Button 'Library'
+        Start-Sleep 1
+        Invoke-Button 'Open GTA V'
+        Start-Sleep 1
+        Invoke-Button 'Overlay'
+        Start-Sleep 2
+        if (Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq $setUp }) { break }
+        Write-Host "::warning::no '$setUp' button on try $attempt; the page shows: $((Get-Elements | ForEach-Object { "$($_.Current.Name)".Trim() } | Where-Object { $_ }) -join ' | ')"
+    }
+    Invoke-Button $setUp
     foreach ($attempt in 1..180) {
         if (Get-Process RTSS -ErrorAction SilentlyContinue) { break }
         Start-Sleep 1
