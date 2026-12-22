@@ -36,6 +36,9 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   so this switches GTA V, RDR2 or Minecraft to borderless in the game's own settings file
   (backed up, and put back when switched off) and stretches a windowed game over the screen.
   Nothing is injected.
+- **Overlay in true full screen**: one button installs and starts RivaTuner Statistics
+  Server, which draws inside the game, so the overlay shows even with the game set to
+  Fullscreen. Tabesh starts it when you press Play.
 - The overlay can be dragged anywhere and styled: font, colours, width, corners, spacing,
   border, text only, custom title and ready-made looks.
 - Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,

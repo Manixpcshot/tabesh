@@ -926,6 +926,11 @@ function overlaySection() {
           t("fill.hint"),
         ),
     row(
+      t("rtss.title"),
+      rtssControl(),
+      t("rtss.hint"),
+    ),
+    row(
       t("overlay.preset"),
       h(
         "div",
@@ -1140,6 +1145,32 @@ async function setFillScreen(id, on) {
   if (edited !== null && on) toast(t(edited ? "fill.done" : "fill.manual", { game: nameOf(game) }));
   await reload();
   renderGame();
+}
+
+/** Installs or starts RivaTuner, which draws inside the game itself. */
+function rtssControl() {
+  if (state.snapshot.stats.rtss) return h("span", { className: "hint" }, t("rtss.ready"));
+  const button = h(
+    "button",
+    {
+      type: "button",
+      onclick: async () => {
+        button.disabled = true;
+        button.textContent = t("rtss.working");
+        try {
+          await call("setup_rtss");
+          toast(t("rtss.done"));
+        } catch {
+          // Without the package manager, the download page is the way.
+          if (!state.snapshot.rtss_installed) await call("open_rtss_page");
+        }
+        await reload();
+        renderGame();
+      },
+    },
+    t(state.snapshot.rtss_installed ? "rtss.start" : "rtss.install"),
+  );
+  return button;
 }
 
 /** Lets the overlay be dragged anywhere on the preview. */

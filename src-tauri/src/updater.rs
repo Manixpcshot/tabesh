@@ -284,6 +284,13 @@ pub fn clean_up() {
     });
 }
 
+/// For when installing RivaTuner automatically fails.
+#[tauri::command]
+pub fn open_rtss_page() -> Result<(), String> {
+    const PAGE: &str = "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/";
+    windows::launch(&LaunchPlan::Uri(PAGE.into())).map_err(|code| format!("launch_failed:{code}"))
+}
+
 /// For when updating itself fails: the download page, in the browser.
 #[tauri::command]
 pub fn open_downloads() -> Result<(), String> {

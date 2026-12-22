@@ -61,6 +61,8 @@ fn main() {
             commands::art_url,
             commands::reset_playtime,
             commands::set_fill_screen,
+            commands::setup_rtss,
+            updater::open_rtss_page,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")

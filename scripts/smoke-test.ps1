@@ -352,6 +352,44 @@ try {
     Wait-Until 'the original RDR2 setting is back' { (Get-Content $rdr2Settings -Raw) -match 'windowed value="0"' }
     Invoke-Button 'Library'
 
+    # "Overlay in true full screen": one button installs RivaTuner, and a game
+    # that takes the whole screen then gets the overlay drawn inside it.
+    Invoke-Button 'Open GTA V'
+    Invoke-Button 'Overlay'
+    Invoke-Button 'Set up (installs RivaTuner)'
+    foreach ($attempt in 1..180) {
+        if (Get-Process RTSS -ErrorAction SilentlyContinue) { break }
+        Start-Sleep 1
+    }
+    if (-not (Get-Process RTSS -ErrorAction SilentlyContinue)) { Save-Screenshot 'failure'; throw 'RivaTuner was not installed and started.' }
+    Write-Host 'ok: RivaTuner is installed and running'
+    Start-Sleep 5
+    $game = Start-Process "$gameDir\GTA5.exe" -PassThru
+    $script:osd = ''
+    try {
+        Wait-Until 'the overlay text is in RivaTuner' {
+            $map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('RTSSSharedMemoryV2')
+            $view = $map.CreateViewAccessor()
+            foreach ($slot in 1..($view.ReadUInt32(28) - 1)) {
+                $at = $view.ReadUInt32(24) + $slot * $view.ReadUInt32(20)
+                $bytes = New-Object byte[] 1024
+                $view.ReadArray($at + 256, $bytes, 0, 256) | Out-Null
+                if ([Text.Encoding]::ASCII.GetString($bytes, 0, 7) -ne "Tabesh`0") { continue }
+                $view.ReadArray($at + 512, $bytes, 0, 1024) | Out-Null
+                $script:osd = [Text.Encoding]::ASCII.GetString($bytes).Split([char]0)[0]
+            }
+            $view.Dispose(); $map.Dispose()
+            $script:osd -match '<C=[0-9a-f]{6}>FPS' -and -not [Win]::IsWindowVisible($overlay)
+        }
+    }
+    finally {
+        Write-Host "::notice::RivaTuner text: $($script:osd -replace '\s+', ' ')"
+    }
+    Stop-Process $game
+    Get-Process RTSS, RTSSHooksLoader*, EncoderServer* -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 4
+    Invoke-Button 'Library'
+
     # The custom title bar drives the real window.
     $app.Refresh()
     $main = $app.MainWindowHandle
