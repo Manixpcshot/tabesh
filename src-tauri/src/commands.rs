@@ -104,7 +104,7 @@ fn known_game(id: &str) -> Result<&'static dyn Game, String> {
     find_game(id).ok_or_else(|| "unknown_game".into())
 }
 
-fn saved(result: std::io::Result<()>) -> Result<(), String> {
+fn saved<T>(result: std::io::Result<T>) -> Result<T, String> {
     result.map_err(|error| format!("save_failed:{error}"))
 }
 
