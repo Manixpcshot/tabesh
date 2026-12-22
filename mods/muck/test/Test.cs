@@ -88,7 +88,10 @@ static class Test
 
     static int Main()
     {
-        var game = new Game(name => Type.GetType(name), type => Activator.CreateInstance(type));
+        var lookups = new List<string>();
+        var game = new Game(
+            name => { lookups.Add(name); return Type.GetType(name); },
+            type => Activator.CreateInstance(type));
 
         // As Tabesh writes it.
         var state = State.Parse("{\"enabled\":true,\"god\":true,\"materials\":false,\"stamina\":true," +
@@ -99,7 +102,13 @@ static class Test
             state.Actions[0].Value == 100 && state.Actions[0].Seq == 1766000000001.0);
         Check("half a file is ignored", State.Parse("{\"enabled\":tr") == null && State.Parse("") == null);
 
+        // The plugin runs every frame, so it must cost the game next to nothing.
         PlayerStatus.Instance = new PlayerStatus();
+        game.Apply(new State());
+        game.Apply(State.Parse("{\"enabled\":true,\"one_hit\":true}"));
+        game.Apply(State.Parse("{\"enabled\":false,\"god\":true,\"speed\":2.0}"));
+        Check("with nothing switched on, the game is not looked at", lookups.Count == 0);
+
         GameManager.state = GameManager.GameState.Loading;
         game.Apply(state);
         Check("nothing happens outside a run", PlayerStatus.Instance.hp == 10 && !game.InRun);
@@ -131,6 +140,8 @@ static class Test
 
         game.Run("powerups", 5);
         Check("power-ups", PowerupInventory.Instance.Total == 5 && PowerupUI.Instance.shown == 5 && player.updates == 1);
+
+        Check("each class is looked up only once", lookups.Count == new HashSet<string>(lookups).Count);
 
         Console.WriteLine(failures + " failures");
         return failures == 0 ? 0 : 1;
