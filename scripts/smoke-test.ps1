@@ -281,8 +281,26 @@ try {
     Wait-Until 'the window is maximised' { [Win]::IsZoomed($main) }
     Start-Sleep 1
     Save-Screenshot 'maximised'
-    Invoke-Button 'Settings'
+    # A game's card opens its own page, with Play and everything about the game.
+    Invoke-Button 'Open GTA V'
+    Wait-Until 'the game page has a Play button' {
+        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -like '*Play' }
+    }
+    Save-Screenshot 'game'
     Invoke-Button 'Overlay'
+    Start-Sleep 1
+    Save-Screenshot 'game-overlay'
+    Invoke-Button 'Cheats'
+    Wait-Until 'cheats are marked as coming soon' {
+        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Coming soon' }
+    }
+    Invoke-Button 'Customize'
+    Invoke-Button 'Small'
+    Wait-Until 'the page choice is saved' {
+        (Get-Content "$config\settings.json" -Raw | ConvertFrom-Json).pages.'gta-v'.banner -eq 'small'
+    }
+    Save-Screenshot 'game-customize'
+    Invoke-Button 'Settings'
     Start-Sleep 1
     Save-Screenshot 'settings'
     Invoke-Button 'Restore'

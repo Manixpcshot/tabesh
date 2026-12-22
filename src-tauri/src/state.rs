@@ -1,7 +1,7 @@
 //! State shared between the UI commands, the game monitor and the overlay.
 
 use crate::sensors::{Sample, Stats};
-use crate::settings::{OverlaySettings, Preferences, Settings};
+use crate::settings::{OverlaySettings, PageSettings, Preferences, Settings};
 use crate::windows::WinSystem;
 use std::collections::HashMap;
 use std::io;
@@ -56,6 +56,21 @@ impl Shared {
             .unwrap_or_default();
         overlay.sanitize();
         overlay
+    }
+
+    pub fn page_settings(&self, game_id: &str) -> PageSettings {
+        let mut page = lock(&self.settings)
+            .pages
+            .get(game_id)
+            .cloned()
+            .unwrap_or_default();
+        page.sanitize();
+        page
+    }
+
+    /// Where the user's picture for a game is kept.
+    pub fn art_path(&self, game_id: &str) -> PathBuf {
+        self.settings_path.with_file_name("art").join(game_id)
     }
 
     pub fn game_path(&self, game_id: &str) -> Option<PathBuf> {

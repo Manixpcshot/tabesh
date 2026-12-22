@@ -22,6 +22,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Lets you point it at a game folder or `.exe` if it misses one.
 - Lists installed games first, shows whether each is ready or running, and starts
   it through its launcher.
+- Shows each game as a picture card; clicking it opens the game's page with **Play**,
+  the overlay editor, a **Cheats** section (coming soon) and **Customize**: name, accent,
+  your own picture, its height, darkening and blur, the Play button's place, and which
+  sections appear in what order. Themes, corners and interface size are under Settings.
 - Draws a per-game overlay with FPS, 1% low, frame time, CPU, GPU, video memory, RAM,
   RAM cache, the game's memory, network speed, session time and clock. Choose the
   widgets and their order, a panel or a one-line bar, position, margins, size, opacity,
@@ -45,7 +49,7 @@ fine) while you play.
 ## Planned
 
 - Widgets for CPU and GPU temperatures and network latency.
-- Practice tools and mod support, for single-player only.
+- Cheats, practice tools and mod support, for single-player only.
 
 ## Development
 
