@@ -2,6 +2,7 @@
 
 use super::Game;
 use crate::{stores, Detection, LaunchPlan, ProcessInfo, System};
+use std::path::PathBuf;
 
 const EXECUTABLE: &str = "Brotato.exe";
 const STEAM_APP_ID: u32 = 1_942_280;
@@ -35,6 +36,17 @@ impl Game for Brotato {
             return Detection::found("Epic Games", LaunchPlan::Uri(uri));
         }
         Detection::default()
+    }
+
+    fn cheats(&self) -> bool {
+        true
+    }
+
+    fn install_dir(&self, sys: &dyn System) -> Option<PathBuf> {
+        stores::steam_game_dir(sys, STEAM_APP_ID)
+            .into_iter()
+            .chain(stores::epic_games(sys).into_iter().map(|g| g.install_dir))
+            .find(|dir| dir.join(EXECUTABLE).is_file())
     }
 
     fn opengl(&self) -> bool {
@@ -71,6 +83,10 @@ mod tests {
             r"Software\Valve\Steam",
             "SteamPath",
             steam.to_str().unwrap(),
+        );
+        assert_eq!(
+            Brotato.install_dir(&sys),
+            Some(sys.root.join("Steam/steamapps/common/Brotato"))
         );
         assert_eq!(
             Brotato.detect(&sys),

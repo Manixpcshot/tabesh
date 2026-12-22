@@ -1378,7 +1378,160 @@ const OVERVIEW = {
     ),
 };
 
+const CHEAT_SWITCHES = [
+  ["god", "F1"],
+  ["materials", "F2"],
+  ["one_hit", "F4"],
+  ["freeze_timer", "F6"],
+];
+const CHEAT_CHOICES = {
+  multiplier: [1, 2, 5, 10, 50],
+  speed: [1, 1.5, 2, 3],
+  game_speed: [0.5, 1, 1.5, 2, 3],
+};
+const CHEAT_STATS = [
+  "max_hp",
+  "hp_regeneration",
+  "lifesteal",
+  "percent_damage",
+  "melee_damage",
+  "ranged_damage",
+  "elemental_damage",
+  "attack_speed",
+  "crit_chance",
+  "engineering",
+  "range",
+  "armor",
+  "dodge",
+  "speed",
+  "luck",
+  "harvesting",
+];
+
+/** What Rust last said about the open game's cheats. */
+let cheats = null;
+
+async function loadCheats() {
+  const id = state.game;
+  const view = await invoke("cheats_view", { id }).catch(() => null);
+  return view && { id, ...view };
+}
+
+/** Redraws the tab only when something changed, so presses are not lost. */
+async function pollCheats() {
+  if (state.page === "game" && state.tab === "cheats" && gameById(state.game).cheats) {
+    const next = await loadCheats();
+    if (JSON.stringify(next) !== JSON.stringify(cheats)) {
+      cheats = next;
+      renderGame();
+    }
+  }
+  setTimeout(pollCheats, 700);
+}
+
+async function changeCheats(command, args) {
+  await call(command, args, gameById(args.id)).catch(() => {});
+  cheats = await loadCheats();
+  renderGame();
+}
+
+function cheatPanel(game) {
+  if (cheats?.id !== game.id) return h("p", { className: "hint" }, t("status.checking"));
+  const { id, settings } = cheats;
+  if (cheats.install === "no_game") return h("p", { className: "hint" }, t("cheats.noGame"));
+  const on = cheats.install === "installed";
+  const master = row(
+    t("cheats.master"),
+    named(
+      switchControl("", on, (value) => changeCheats("cheats_enable", { id, on: value })),
+      t("cheats.master"),
+    ),
+    t(cheats.install === "taken" ? "error.cheats_taken" : "cheats.masterHint"),
+  );
+  if (!on) return h("div", { className: "custom" }, master);
+
+  const set = (key, value) => changeCheats("cheats_set", { id, key, value: Number(value) });
+  const act = (action, value) => changeCheats("cheats_action", { id, action, value });
+  // Buttons do something only inside a running game.
+  const button = (label, action, value, wave) =>
+    h(
+      "button",
+      {
+        type: "button",
+        disabled: !(wave ? cheats.in_wave : cheats.in_run),
+        onclick: () => act(action, value),
+      },
+      label,
+    );
+  const status = cheats.connected ? "connected" : cheats.running ? "restart" : "waiting";
+
+  return h(
+    "div",
+    { className: "custom" },
+    master,
+    h("p", { className: `cheat-status ${status}`, role: "status" }, t(`cheats.${status}`)),
+    CHEAT_SWITCHES.map(([key, hotkey]) =>
+      row(
+        t(`cheat.${key}`),
+        named(
+          switchControl("", settings[key], (value) => set(key, value)),
+          t(`cheat.${key}`),
+        ),
+        `${t(`cheat.${key}.hint`)} (${hotkey})`,
+      ),
+    ),
+    Object.entries(CHEAT_CHOICES).map(([key, values]) =>
+      row(
+        t(`cheat.${key}`),
+        segmented(
+          values.map((value) => [value, `×${value}`]),
+          settings[key],
+          (value) => set(key, value),
+        ),
+      ),
+    ),
+    h("h4", {}, t("cheats.now")),
+    row(
+      t("cheat.gold"),
+      h(
+        "div",
+        { className: "buttons" },
+        [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
+      ),
+      "F3: +1000",
+    ),
+    row(
+      t("cheat.level"),
+      h(
+        "div",
+        { className: "buttons" },
+        [1, 5].map((value) => button(`+${value}`, "level", value, true)),
+      ),
+      `${t("cheat.level.hint")} (F8)`,
+    ),
+    row(
+      t("cheat.wave"),
+      h(
+        "div",
+        { className: "buttons" },
+        button(t("cheat.kill_all"), "kill_all", 0, true),
+        button(t("cheat.end_wave"), "end_wave", 0, true),
+      ),
+      "F7",
+    ),
+    h("h4", {}, t("cheats.stats")),
+    h(
+      "div",
+      { className: "buttons" },
+      CHEAT_STATS.map((stat) => button(`${t(`stat.${stat}`)} +10`, `stat_${stat}`, 10)),
+    ),
+    h("p", { className: "hint" }, t("cheats.warning")),
+  );
+}
+
 function cheatsTab() {
+  const game = gameById(state.game);
+  if (game.cheats) return cheatPanel(game);
   return h(
     "div",
     { className: "soon" },
@@ -2042,3 +2195,4 @@ window.addEventListener("resize", async () => {
 
 showPage("library");
 refresh();
+pollCheats();

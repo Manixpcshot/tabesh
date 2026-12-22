@@ -548,6 +548,21 @@ nav button[aria-pressed="true"] {
   letter-spacing: 0.06em;
   color: var(--accent);
 }
+.cheat-status {
+  margin-block: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.cheat-status.connected {
+  border-color: #54d66e;
+}
+.cheat-status.restart {
+  border-color: #f0b64a;
+}
+.custom h4 {
+  margin-block: 18px 8px;
+}
 .custom {
   max-width: 820px;
   margin-inline: auto;

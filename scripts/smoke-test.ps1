@@ -35,6 +35,7 @@ New-File "$work\appdata\.minecraft\versions\1.21.4\1.21.4.jar"
 
 # Brotato outside any store, located by hand.
 New-File "$work\Portable\Brotato\Brotato.exe"
+New-File "$work\appdata\Brotato\user\save.json" 'before cheats'
 # And CS2 in Steam.
 New-File "$steam\steamapps\appmanifest_730.acf" '"installdir" "Counter-Strike Global Offensive"'
 New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe"
@@ -374,6 +375,31 @@ try {
     Save-Screenshot 'brotato'
     Stop-Process $game
     Wait-Until 'the overlay is gone again' { -not [Win]::IsWindowVisible($overlay) }
+
+    # Cheats: the master switch adds Tabesh's script to the game's folder, the
+    # other switches change its state file, and switching off removes it all.
+    $brotato = "$work\Portable\Brotato"
+    Invoke-Button 'Library'
+    Invoke-Button 'Open Brotato'
+    Invoke-Button 'Cheats'
+    Invoke-Switch 'Cheats for this game'
+    Wait-Until 'the cheat script is added to Brotato' {
+        (Test-Path "$brotato\override.cfg") -and (Test-Path "$brotato\TabeshCheats\cheats.gd")
+    }
+    Wait-Until 'the save was backed up first' {
+        Get-ChildItem "$config\backups\brotato-*\user\save.json" -ErrorAction SilentlyContinue
+    }
+    Invoke-Switch 'God mode'
+    Wait-Until 'god mode is in the state file' {
+        (Get-Content "$brotato\TabeshCheats\state.json" -Raw | ConvertFrom-Json).god
+    }
+    Start-Sleep 1
+    Save-Screenshot 'cheats'
+    Invoke-Switch 'Cheats for this game'
+    Wait-Until 'the cheats are removed completely' {
+        -not (Test-Path "$brotato\override.cfg") -and -not (Test-Path "$brotato\TabeshCheats")
+    }
+    Invoke-Button 'Library'
 
     # "Overlay in true full screen": one button installs RivaTuner, and a game
     # that takes the whole screen then gets the overlay drawn inside it.

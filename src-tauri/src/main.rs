@@ -4,6 +4,7 @@
 #[cfg(not(windows))]
 compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
 
+mod cheats;
 mod commands;
 mod fps;
 mod helper;
@@ -46,6 +47,7 @@ fn main() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let shared = Arc::new(state::Shared::load(settings_path));
             updater::clean_up();
+            cheats::refresh_installed(&shared);
             monitor::spawn(shared.clone());
             sensors::spawn(shared.clone());
             overlay::spawn(shared.clone());
@@ -54,6 +56,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
+            cheats::cheats_view,
+            cheats::cheats_enable,
+            cheats::cheats_set,
+            cheats::cheats_action,
             commands::launch_game,
             commands::set_overlay,
             commands::reset_overlay,

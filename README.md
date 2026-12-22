@@ -23,7 +23,7 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Lists installed games first, shows whether each is ready or running, and starts
   it through its launcher.
 - Shows each game as a picture card; clicking it opens the game's page with **Play**,
-  the overlay editor, a **Cheats** section (coming soon) and **Customize**: name, accent,
+  the overlay editor, a **Cheats** section (see below) and **Customize**: name, accent,
   your own picture, its height, darkening and blur, the Play button's place, and which
   sections appear in what order. **Settings → Appearance**
   has eight themes plus your own colours, background effects, your own background picture,
@@ -36,6 +36,11 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   so this switches GTA V, RDR2 or Minecraft to borderless in the game's own settings file
   (backed up, and put back when switched off) and stretches a windowed game over the screen.
   Nothing is injected.
+- **Cheats** (Brotato only for now; single player and local co-op): infinite health and
+  materials, one-hit kills, frozen wave timer, material, movement and game speed multipliers,
+  levels, stats, ending a wave. Switches work live, and in game with F1–F8. The master switch
+  adds an `override.cfg` and a `TabeshCheats` folder to the game and removes them again;
+  no game file is changed and no memory is read. The save is backed up first.
 - **Overlay in true full screen**: one button installs and starts RivaTuner Statistics
   Server, which draws inside the game, so the overlay shows even with the game set to
   Fullscreen. Tabesh starts it when you press Play.
