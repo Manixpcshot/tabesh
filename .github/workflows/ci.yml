@@ -14,4 +14,5 @@ jobs:
   build:
     uses: ./.github/workflows/build.yml
     with:
+      # Deliberately older than any release, so the smoke test can update from it.
       version: 0.2.0

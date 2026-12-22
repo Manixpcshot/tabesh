@@ -5,6 +5,7 @@ pub mod games;
 pub mod overlay;
 pub mod stores;
 pub mod system;
+pub mod update;
 pub mod widgets;
 
 pub use games::{catalog, find_game, locate_manual, Feature, FeatureKind, Game};
@@ -135,6 +136,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog().len());
         assert!(find_game("gta-v").is_some());
+        assert!(find_game("rdr2").is_some());
         assert!(find_game("minecraft-java").is_some());
         assert!(find_game("brotato").is_some());
         assert!(find_game("nope").is_none());

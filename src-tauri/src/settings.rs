@@ -33,6 +33,8 @@ pub struct Preferences {
     pub hotkey: Hotkey,
     /// How often the overlay refreshes.
     pub refresh_ms: u32,
+    /// Look for a new release when Tabesh starts.
+    pub check_updates: bool,
 }
 
 impl Default for Preferences {
@@ -45,6 +47,7 @@ impl Default for Preferences {
             minimize_on_launch: false,
             hotkey: Hotkey::CtrlShiftO,
             refresh_ms: 500,
+            check_updates: true,
         }
     }
 }
@@ -126,13 +129,17 @@ enum AnchorDef {
 }
 
 impl Settings {
-    /// A missing or unreadable file just means defaults.
+    /// A missing or unreadable file just means defaults. A file that exists but
+    /// cannot be understood is kept aside, so the next save does not destroy it.
     pub fn load(path: &Path) -> Self {
-        fs::read_to_string(path)
-            .ok()
-            // PowerShell and Notepad may prepend a byte order mark.
-            .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok())
-            .unwrap_or_default()
+        let Ok(text) = fs::read_to_string(path) else {
+            return Self::default();
+        };
+        // PowerShell and Notepad may prepend a byte order mark.
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_else(|_| {
+            let _ = fs::rename(path, path.with_extension("json.bad"));
+            Self::default()
+        })
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {

@@ -5,10 +5,12 @@
 compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
 
 mod commands;
+mod http;
 mod monitor;
 mod overlay;
 mod settings;
 mod state;
+mod updater;
 mod windows;
 
 use std::sync::Arc;
@@ -27,6 +29,7 @@ fn main() {
         .setup(|app| {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let shared = Arc::new(state::Shared::load(settings_path));
+            updater::clean_up();
             monitor::spawn(shared.clone());
             overlay::spawn(shared.clone());
             app.manage(shared);
@@ -42,6 +45,8 @@ fn main() {
             commands::set_preferences,
             commands::pick_game_path,
             commands::clear_game_path,
+            updater::check_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Tabesh");

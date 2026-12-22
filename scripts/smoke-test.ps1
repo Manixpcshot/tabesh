@@ -1,7 +1,8 @@
 # End-to-end check of the built app on Windows, without the real games:
 # fake installs -> cards say "Ready"; a fake GTA5.exe -> "Running" and the
 # overlay appears over it without taking focus or clicks; the hotkey and the
-# custom title bar buttons work. Meant for CI runners:
+# custom title bar buttons work; and the app updates itself from the real
+# releases (portable and installed). Meant for CI runners:
 # it writes to HKCU and the Tabesh settings folder.
 param(
     [Parameter(Mandatory)] [string] $Portable,
@@ -20,6 +21,9 @@ function New-File([string] $path, [string] $content = '') {
 $steam = Join-Path $work 'Steam'
 New-File "$steam\steamapps\appmanifest_271590.acf" '"installdir" "Grand Theft Auto V"'
 New-File "$steam\steamapps\common\Grand Theft Auto V\GTA5.exe"
+# And Red Dead Redemption 2.
+New-File "$steam\steamapps\appmanifest_1174180.acf" '"installdir" "Red Dead Redemption 2"'
+New-File "$steam\steamapps\common\Red Dead Redemption 2\RDR2.exe"
 New-Item -Force HKCU:\Software\Valve\Steam | Out-Null
 Set-ItemProperty HKCU:\Software\Valve\Steam -Name SteamPath -Value $steam
 
@@ -33,6 +37,7 @@ New-File "$work\Portable\Brotato\Brotato.exe"
 # Overlay already switched on for GTA V, with every widget.
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
+    preferences = @{ check_updates = $false }
     overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('ram', 'cpu', 'session', 'clock') } }
     game_paths = @{ brotato = "$work\Portable\Brotato" }
 }
@@ -132,6 +137,7 @@ function Get-Cards {
             $status = $statuses[$name]
         }
         elseif ($name -eq 'GTA V') { $cards['gta-v'] = $status }
+        elseif ($name -eq 'Red Dead Redemption 2') { $cards['rdr2'] = $status }
         elseif ($name -eq 'Minecraft Java') { $cards['minecraft-java'] = $status }
         elseif ($name -eq 'Brotato') { $cards['brotato'] = $status }
     }
@@ -174,9 +180,9 @@ try {
     ${env:ProgramFiles(x86)} = $saved.PF86
     $env:ProgramData = $saved.ProgramData
 
-    Wait-Until 'all three fake installs are ready' {
+    Wait-Until 'all four fake installs are ready' {
         $cards = Get-Cards
-        $cards.'gta-v' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready' -and $cards.'brotato' -eq 'ready'
+        $cards.'gta-v' -eq 'ready' -and $cards.'rdr2' -eq 'ready' -and $cards.'minecraft-java' -eq 'ready' -and $cards.'brotato' -eq 'ready'
     }
     Start-Sleep 2
     Save-Screenshot 'launcher'
@@ -230,7 +236,7 @@ try {
     Invoke-Button 'Overlay'
     Start-Sleep 1
     Save-Screenshot 'settings'
-    Invoke-Button 'Maximize'
+    Invoke-Button 'Restore'
     Wait-Until 'the window is restored' { -not [Win]::IsZoomed($main) }
     Invoke-Button 'Minimize'
     Wait-Until 'the window is minimised' { [Win]::IsIconic($main) }
@@ -244,8 +250,78 @@ finally {
     if ($app -and -not $app.HasExited) { Stop-Process $app -Force }
 }
 
+# Self-update against the real releases. A new version can only be installed
+# while this build is older than the latest release (as in CI); a release build
+# is newer, and must say it is up to date.
+$headers = @{}
+if ($env:GITHUB_TOKEN) { $headers.Authorization = "Bearer $env:GITHUB_TOKEN" }
+$release = Invoke-RestMethod https://api.github.com/repos/Manixpcshot/tabesh/releases/latest -Headers $headers
+$latest = [version] $release.tag_name.TrimStart('v')
+$built = [version] (Get-Item $Portable).VersionInfo.ProductVersion
+$canUpdate = $latest -gt $built
+Write-Host "this build is $built, the latest release is $latest"
+New-File "$config\settings.json" '{ "preferences": { "check_updates": true } }'
+
+function Get-Running([string] $path) {
+    Get-Process | Where-Object { $_.Path -eq $path }
+}
+
+function Stop-Running([string] $path) {
+    Get-Running $path | Stop-Process -Force
+    Wait-Until "$path is closed" { -not (Get-Running $path) }
+}
+
+$copy = "$work\update\Tabesh.exe"
+New-Item -ItemType Directory -Force (Split-Path $copy) | Out-Null
+Copy-Item $Portable $copy
+try {
+    $app = Start-Process $copy -PassThru
+    if ($canUpdate) {
+        Wait-Until 'the update is offered' {
+            Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Update now' }
+        }
+        Save-Screenshot 'update'
+        Invoke-Button 'Update now'
+        Wait-Until 'the old copy exits' { $app.HasExited }
+        $asset = $release.assets | Where-Object name -eq 'Tabesh-portable.exe'
+        $hash = (Get-FileHash $copy).Hash
+        if ("sha256:$hash" -ne $asset.digest) { throw "The portable copy was not replaced: $hash" }
+        Wait-Until 'the new portable copy is running' { Get-Running $copy }
+    }
+    else {
+        Invoke-Button 'Settings'
+        Invoke-Button 'About'
+        Invoke-Button 'Check for updates'
+        Wait-Until 'it is up to date' {
+            Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'You have the latest version.' }
+        }
+    }
+}
+finally {
+    Stop-Running $copy
+}
+
 # The installer installs silently for the current user.
 Start-Process (Resolve-Path $Setup) -ArgumentList '/S' -Wait
 $installed = Join-Path $env:LOCALAPPDATA 'Tabesh\tabesh.exe'
 if (-not (Test-Path $installed)) { throw "The installer did not create $installed" }
 Write-Host "ok: installed to $installed"
+
+if ($canUpdate) {
+    try {
+        $app = Start-Process $installed -PassThru
+        Invoke-Button 'Update now'
+        Wait-Until 'the installed copy exits' { $app.HasExited }
+        Wait-Until "version $latest is installed" {
+            (Test-Path $installed) -and
+            [version] (Get-Item $installed).VersionInfo.ProductVersion -eq $latest
+        }
+        Wait-Until 'the installer restarts Tabesh' { Get-Running $installed }
+    }
+    finally {
+        Stop-Running $installed
+    }
+}
+# Shown on the run's summary page, so a skipped update is not mistaken for a tested one.
+if ($canUpdate) { Write-Host "::notice::Self-update tested: portable and installed copies went from $built to $latest." }
+else { Write-Host "::notice::Self-update not exercised: this build ($built) is not older than $latest." }

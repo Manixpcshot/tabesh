@@ -2,7 +2,9 @@
 
 ```
 crates/core/       Game knowledge. No dependencies, no Windows APIs, unit-tested.
-  src/games/       One file per game: detection, launch plan, process matching, features.
+  src/games/       One file per game: detection, launch plan, process matching, features
+                   (`rockstar.rs` is the detection GTA V and RDR2 share).
+  src/update.rs    Version comparison and download digests for self-updating.
   src/stores.rs    Steam and Epic install records, shared between games.
   src/widgets.rs   Overlay widgets and the readings they use.
   src/overlay.rs   Where the panel sits on the game window.
@@ -11,6 +13,8 @@ src-tauri/         The Windows app.
   src/overlay.rs   Native overlay window (GDI), its own thread.
   src/commands.rs  The API the UI calls.
   src/settings.rs  Per-game preferences (JSON in %APPDATA%\io.github.manixpcshot.tabesh).
+  src/updater.rs   Self-update from GitHub releases.
+  src/http.rs      HTTPS download on WinHTTP.
   src/windows.rs   Win32 wrappers.
 ui/                Launcher window: plain HTML, CSS and JavaScript, no build step.
 scripts/           End-to-end smoke test run by CI on the built executables.
@@ -45,6 +49,16 @@ second. Rust sends codes (notes, errors), not sentences.
 Anything that changes a game must be **single-player only**: no online sessions
 (including GTA Online and multiplayer servers) and no anti-cheat interaction. The
 overlay itself never injects into or reads the memory of a game.
+
+## Self-update
+
+The app reads the latest GitHub release and compares its tag with its own version.
+After the user agrees it downloads the file for its kind of copy, checks size and
+SHA-256 against the release's asset digest, and applies it: an installed copy (matched
+by the uninstall registry entry) runs `Tabesh-setup.exe /P /R /UPDATE`; a portable
+copy renames itself aside, takes its place and starts the new file. So the release
+asset names `Tabesh-portable.exe` and `Tabesh-setup.exe` must not change. The files
+are not code-signed: the trust anchor is HTTPS to this repository.
 
 ## Releases
 

@@ -41,7 +41,10 @@ jobs:
           Copy-Item "target/release/bundle/nsis/Tabesh_$($env:VERSION)_x64-setup.exe" dist/Tabesh-setup.exe
 
       - name: Smoke test on a fake game library
-        timeout-minutes: 8
+        timeout-minutes: 12
+        env:
+          # Only for reading the latest release without hitting rate limits.
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/smoke-test.ps1 -Portable dist/Tabesh-portable.exe -Setup dist/Tabesh-setup.exe
 
       - uses: actions/upload-artifact@v7
