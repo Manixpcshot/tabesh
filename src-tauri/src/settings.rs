@@ -41,12 +41,23 @@ pub struct Preferences {
     pub show_dashboard: bool,
     /// Who draws the in-game overlay.
     pub renderer: Renderer,
-    /// Window colours: `night`, `black`, `navy` or `plum`.
+    /// The name of a colour theme in `ui/app.js`, or `custom`.
     pub theme: String,
     /// `sharp`, `soft` or `round`.
     pub corners: String,
     /// Size of the whole interface, in percent.
     pub zoom: u16,
+    /// The `custom` theme's window and panel colours, `#rrggbb`.
+    pub custom_background: String,
+    pub custom_panel: String,
+    /// Decoration of the window background: `glow`, `aurora`, `grid` or `none`.
+    pub backdrop: String,
+    /// Whether the user's own picture is behind the launcher.
+    pub wallpaper: bool,
+    /// How much that picture is covered by the theme colour, in percent.
+    pub wallpaper_dim: u8,
+    /// Translucent cards and panels.
+    pub glass: bool,
 }
 
 impl Default for Preferences {
@@ -65,6 +76,12 @@ impl Default for Preferences {
             theme: "night".into(),
             corners: "round".into(),
             zoom: 100,
+            custom_background: "#101418".into(),
+            custom_panel: "#1a2129".into(),
+            backdrop: "glow".into(),
+            wallpaper: false,
+            wallpaper_dim: 65,
+            glass: false,
         }
     }
 }

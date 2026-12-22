@@ -6,7 +6,7 @@
 //! copy swaps its own executable and starts it.
 
 use crate::http;
-use crate::windows::WinSystem;
+use crate::windows::{self, WinSystem};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -16,13 +16,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 use tabesh_core::update::{is_newer, parse_sha256};
-use tabesh_core::{Hive, System};
+use tabesh_core::{Hive, LaunchPlan, System};
 use tauri::{AppHandle, Emitter};
 use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
 const LATEST: &str = "https://api.github.com/repos/Manixpcshot/tabesh/releases/latest";
 /// Downloads are only taken from this repository's releases.
 const DOWNLOADS: &str = "https://github.com/Manixpcshot/tabesh/releases/download/";
+const RELEASES_PAGE: &str = "https://github.com/Manixpcshot/tabesh/releases/latest";
 const PORTABLE: &str = "Tabesh-portable.exe";
 const SETUP: &str = "Tabesh-setup.exe";
 const SIZE_LIMIT: u64 = 200 * 1024 * 1024;
@@ -48,9 +49,20 @@ pub struct Update {
     size: u64,
 }
 
+/// Networks drop now and then, so a failed request is tried again.
+fn patiently<T>(mut attempt: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    for pause in [1, 3] {
+        if let Ok(value) = attempt() {
+            return Ok(value);
+        }
+        thread::sleep(Duration::from_secs(pause));
+    }
+    attempt()
+}
+
 /// The newer release and its file for this kind of copy, if there is one.
 fn newer_release(current: &str, installed: bool) -> Result<Option<(String, Asset)>, String> {
-    let body = http::get(LATEST, 4 * 1024 * 1024, |_| {})
+    let body = patiently(|| http::get(LATEST, 4 * 1024 * 1024, |_| {}))
         .map_err(|error| format!("update_network:{error}"))?;
     let release: Release =
         serde_json::from_slice(&body).map_err(|error| format!("update_network:{error}"))?;
@@ -112,15 +124,15 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, String> {
     .await
 }
 
-/// Downloads and applies the release the user agreed to, then restarts. Emits
+/// Downloads and applies the latest release, then restarts. Emits
 /// `update-progress` (percent) while downloading.
 #[tauri::command]
-pub async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
     static BUSY: AtomicBool = AtomicBool::new(false);
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("update_busy".into());
     }
-    let result = blocking(move || install(&app, &version)).await;
+    let result = blocking(move || install(&app)).await;
     BUSY.store(false, Ordering::SeqCst);
     result
 }
@@ -134,16 +146,15 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| format!("update_write:{error}"))?
 }
 
-fn install(app: &AppHandle, version: &str) -> Result<(), String> {
+fn install(app: &AppHandle) -> Result<(), String> {
     let executable = current_executable()?;
     let installed = is_installed(&executable);
     let current = app.package_info().version.to_string();
-    let Some((latest, asset)) = newer_release(&current, installed)? else {
+    // Releases can follow each other closely: whatever is newest by now is what
+    // the user wants, even if it is not the version the dialog named.
+    let Some((_, asset)) = newer_release(&current, installed)? else {
         return Err("update_changed".into());
     };
-    if latest != version {
-        return Err("update_changed".into());
-    }
     let file = download(app, &asset)?;
 
     if installed {
@@ -173,19 +184,21 @@ fn download(app: &AppHandle, asset: &Asset) -> Result<Vec<u8>, String> {
     }) else {
         return Err("update_verify".into());
     };
-    let mut shown = 0;
-    let file = http::get(&asset.browser_download_url, asset.size, |received| {
-        let percent = received * 100 / asset.size.max(1);
-        if percent != shown {
-            shown = percent;
-            let _ = app.emit("update-progress", percent);
+    patiently(|| {
+        let mut shown = 0;
+        let file = http::get(&asset.browser_download_url, asset.size, |received| {
+            let percent = received * 100 / asset.size.max(1);
+            if percent != shown {
+                shown = percent;
+                let _ = app.emit("update-progress", percent);
+            }
+        })
+        .map_err(|error| format!("update_network:{error}"))?;
+        if file.len() as u64 != asset.size || sha256(&file) != Some(expected) {
+            return Err("update_verify".into());
         }
+        Ok(file)
     })
-    .map_err(|error| format!("update_network:{error}"))?;
-    if file.len() as u64 != asset.size || sha256(&file) != Some(expected) {
-        return Err("update_verify".into());
-    }
-    Ok(file)
 }
 
 fn sha256(data: &[u8]) -> Option<[u8; 32]> {
@@ -212,14 +225,35 @@ fn sibling(executable: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
+/// Names a replaced executable is parked under until the next start. A second
+/// one, in case an earlier copy is still running and holds the first.
+const PARKED: [&str; 2] = [".old", ".old2"];
+
+/// Antivirus scanners briefly lock a file that was just written.
+fn rename_patiently(from: &Path, to: &Path) -> io::Result<()> {
+    for _attempt in 0..20 {
+        if fs::rename(from, to).is_ok() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    fs::rename(from, to)
+}
+
 /// Windows cannot overwrite a running executable, but it can rename it.
 fn replace(executable: &Path, contents: &[u8]) -> io::Result<()> {
     let new = sibling(executable, ".new");
-    let old = sibling(executable, ".old");
     fs::write(&new, contents)?;
-    let _ = fs::remove_file(&old);
-    fs::rename(executable, &old)?;
-    if let Err(error) = fs::rename(&new, executable) {
+    let old = PARKED
+        .map(|suffix| sibling(executable, suffix))
+        .into_iter()
+        .find(|old| {
+            let _ = fs::remove_file(old);
+            !old.exists()
+        })
+        .unwrap_or_else(|| sibling(executable, PARKED[0]));
+    rename_patiently(executable, &old)?;
+    if let Err(error) = rename_patiently(&new, executable) {
         // Put the working copy back.
         let _ = fs::rename(&old, executable);
         return Err(error);
@@ -235,13 +269,24 @@ pub fn clean_up() {
             return;
         };
         let _ = fs::remove_file(sibling(&executable, ".new"));
-        let old = sibling(&executable, ".old");
         // The previous copy may still be closing.
         for _attempt in 0..20 {
-            if !old.exists() || fs::remove_file(&old).is_ok() {
+            let mut left = false;
+            for suffix in PARKED {
+                let old = sibling(&executable, suffix);
+                left |= old.exists() && fs::remove_file(&old).is_err();
+            }
+            if !left {
                 break;
             }
             thread::sleep(Duration::from_millis(500));
         }
     });
+}
+
+/// For when updating itself fails: the download page, in the browser.
+#[tauri::command]
+pub fn open_downloads() -> Result<(), String> {
+    windows::launch(&LaunchPlan::Uri(RELEASES_PAGE.into()))
+        .map_err(|code| format!("launch_failed:{code}"))
 }
