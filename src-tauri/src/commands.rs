@@ -16,7 +16,7 @@ use std::time::Duration;
 use tabesh_core::art;
 use tabesh_core::widgets::widgets;
 use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
