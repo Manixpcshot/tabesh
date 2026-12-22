@@ -273,6 +273,9 @@ try {
     }
     Save-Screenshot 'running'
 
+    # Long enough for the play time check below to be well clear of its minimum.
+    Start-Sleep 5
+
     Stop-Process $game
     Wait-Until 'GTA V is ready again' { (Get-Cards).'gta-v' -eq 'ready' }
 
