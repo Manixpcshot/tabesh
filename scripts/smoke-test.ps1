@@ -495,7 +495,9 @@ try {
     $script:osd = ''
     try {
         Wait-Until 'the overlay text is in RivaTuner' {
-            $map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('RTSSSharedMemoryV2')
+            # RivaTuner creates it some time after its process starts.
+            try { $map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('RTSSSharedMemoryV2') }
+            catch { return $false }
             $view = $map.CreateViewAccessor()
             foreach ($slot in 1..($view.ReadUInt32(28) - 1)) {
                 $at = $view.ReadUInt32(24) + $slot * $view.ReadUInt32(20)
