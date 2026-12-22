@@ -73,6 +73,8 @@ namespace TabeshCheats
         {
             // Otherwise nothing happens while Tabesh's menu has the focus.
             Application.runInBackground = true;
+            // OnGUI only draws a label, so Unity can skip its layout pass.
+            useGUILayout = false;
         }
 
         void Update()

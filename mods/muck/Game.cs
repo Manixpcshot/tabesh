@@ -156,7 +156,10 @@ namespace TabeshCheats
         const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic |
                                  BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
-        readonly Func<string, Type> find;
+        readonly Func<string, Type> lookup;
+        // Looking a class up by name searches every class in the game, which
+        // done every frame cost most of the frame rate.
+        readonly Dictionary<string, Type> types = new Dictionary<string, Type>();
         /// Makes an empty Unity object of a type.
         readonly Func<Type, object> create;
         readonly Random random = new Random();
@@ -168,7 +171,7 @@ namespace TabeshCheats
 
         public Game(Func<string, Type> find, Func<Type, object> create)
         {
-            this.find = find;
+            lookup = find;
             this.create = create;
         }
 
@@ -185,6 +188,13 @@ namespace TabeshCheats
         public void Apply(State state)
         {
             bool on = state.Enabled;
+            // Nothing switched on and nothing to put back. One hit is not here:
+            // its patch on the game reads the state by itself.
+            if (!changed && !(on && (state.God || state.Stamina || state.AlwaysDay ||
+                                     state.Speed != 1f || state.Jump != 1f)))
+            {
+                return;
+            }
             var player = Instance("PlayerStatus");
             if (player == null || !InRun)
             {
@@ -290,6 +300,17 @@ namespace TabeshCheats
         }
 
         // ---------------- reflection ----------------
+
+        Type find(string name)
+        {
+            Type type;
+            if (!types.TryGetValue(name, out type))
+            {
+                type = lookup(name);
+                types[name] = type;
+            }
+            return type;
+        }
 
         object Instance(string type)
         {
