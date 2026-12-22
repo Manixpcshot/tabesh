@@ -325,15 +325,29 @@ fn update(window: HWND) {
         (!readings.is_empty()).then_some((game, settings, rect, game_window, readings))
     });
 
-    // RTSS draws inside the game, which works even in exclusive fullscreen.
-    let through_rtss = visible.as_ref().is_some_and(|(_, _, _, _, readings)| {
-        let wanted = match shared.preferences().renderer {
-            Renderer::Rtss => true,
-            Renderer::Auto => windows::exclusive_fullscreen(),
-            Renderer::Window => false,
-        };
-        wanted && shared.preview().is_none() && rtss::show(&plain_text(readings))
-    });
+    // RTSS draws inside the game, which works even in exclusive fullscreen. A
+    // game that takes the whole screen may be in it without Windows saying so,
+    // so RTSS is used for those too once it is inside them.
+    let through_rtss =
+        visible
+            .as_ref()
+            .is_some_and(|(game, settings, _, game_window, readings)| {
+                let wanted = match shared.preferences().renderer {
+                    Renderer::Rtss => true,
+                    Renderer::Auto => {
+                        windows::exclusive_fullscreen()
+                            || (covers_monitor(*game_window)
+                                && rtss::hooked(windows::window_pid(*game_window)))
+                    }
+                    Renderer::Window => false,
+                };
+                wanted
+                    && shared.preview().is_none()
+                    && {
+                        let title = title(shared, *game, settings);
+                        rtss::show(&rtss_text(game.id(), &title, settings, readings))
+                    }
+            });
     if LOCAL.with_borrow_mut(|local| std::mem::replace(&mut local.in_rtss, through_rtss))
         && !through_rtss
     {
@@ -349,14 +363,7 @@ fn update(window: HWND) {
 
     let scale = monitor_scale(game_window) * f32::from(settings.scale) / 100.0;
     let px = |value: i32| (value as f32 * scale).round() as i32;
-    let title = settings.show_title.then(|| match settings.layout {
-        _ if settings.title.is_some() => settings.title.clone().unwrap_or_default(),
-        Layout::Panel => {
-            let name = shared.page_settings(game.id()).name;
-            format!("TABESH  ·  {}", name.as_deref().unwrap_or(game.title()))
-        }
-        Layout::Bar => "TABESH".to_string(),
-    });
+    let title = title(shared, game, &settings);
     let margin = (
         px(i32::from(settings.margin_x)),
         px(i32::from(settings.margin_y)),
@@ -433,19 +440,83 @@ fn update(window: HWND) {
     }
 }
 
-/// RTSS takes single-byte text.
-fn plain_text(readings: &[Reading]) -> String {
-    readings
+/// The overlay's title, unless it is switched off.
+fn title(shared: &Shared, game: &dyn Game, settings: &OverlaySettings) -> Option<String> {
+    settings.show_title.then(|| match settings.layout {
+        _ if settings.title.is_some() => settings.title.clone().unwrap_or_default(),
+        Layout::Panel => {
+            let name = shared.page_settings(game.id()).name;
+            format!("TABESH  ·  {}", name.as_deref().unwrap_or(game.title()))
+        }
+        Layout::Bar => "TABESH".to_string(),
+    })
+}
+
+/// Whether the window takes up its whole monitor, as full screen does.
+fn covers_monitor(window: HWND) -> bool {
+    let mut area = RECT::default();
+    // SAFETY: both out-pointers are valid for the duration of the calls.
+    unsafe {
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(window, &mut area) == 0
+            || GetMonitorInfoW(
+                MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            ) == 0
+        {
+            return false;
+        }
+        let screen = monitor.rcMonitor;
+        area.left <= screen.left
+            && area.top <= screen.top
+            && area.right >= screen.right
+            && area.bottom >= screen.bottom
+    }
+}
+
+/// The overlay as RTSS text: it keeps the colours, size and layout, and is
+/// placed where RTSS itself is set to draw.
+fn rtss_text(
+    game_id: &str,
+    title: &Option<String>,
+    settings: &OverlaySettings,
+    readings: &[Reading],
+) -> String {
+    // RTSS takes single-byte text, and "<" starts one of its tags.
+    let plain = |text: &str| -> String {
+        text.chars()
+            .map(|c| match c {
+                '↓' => 'D',
+                '↑' => 'U',
+                '—' | '·' => '-',
+                '<' | '>' => ' ',
+                c if c.is_ascii() => c,
+                _ => '?',
+            })
+            .collect()
+    };
+    let tinted = |hex: &str, text: String| format!("<C={}>{text}<C>", hex.trim_start_matches('#'));
+    // A COLORREF holds blue, green, red from the top down.
+    let [_, b, g, r] = accent(game_id).to_be_bytes();
+    let game_colour = format!("#{r:02x}{g:02x}{b:02x}");
+    let accent = settings.accent.as_deref().unwrap_or(&game_colour);
+    let bar = settings.layout == Layout::Bar;
+    let mut lines: Vec<String> = title
         .iter()
-        .map(|r| {
-            let value = r
-                .value
-                .replace('↓', "D")
-                .replace('↑', "U")
-                .replace(['—', '·'], "-");
-            format!("{:<9}{value}\n", r.label)
-        })
-        .collect()
+        .map(|title| tinted(accent, plain(title)))
+        .collect();
+    lines.extend(readings.iter().map(|r| {
+        let label = if bar {
+            format!("{} ", r.label)
+        } else {
+            format!("{:<9}", r.label)
+        };
+        tinted(&settings.label_color, plain(&label))
+            + &tinted(&settings.text_color, plain(&r.value))
+    }));
+    let body = lines.join(if bar { "  " } else { "\n" });
+    format!("<S={}>{body}<S>\n", settings.scale)
 }
 
 /// Sizes the strip layout: readings side by side, wrapping onto further rows if

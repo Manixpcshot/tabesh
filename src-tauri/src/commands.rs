@@ -1,14 +1,17 @@
 //! The API the web UI calls. Errors are codes that the UI translates.
 
 use crate::playtime::Played;
+use crate::rtss;
 use crate::sensors::Stats;
-use crate::settings::{OverlaySettings, PageSettings, Preferences};
+use crate::settings::{OverlaySettings, PageSettings, Preferences, Renderer};
 use crate::state::Shared;
 use crate::windows::{self, WinSystem};
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 use tabesh_core::art;
 use tabesh_core::display::{display_files, make_borderless, restore, DisplayFile};
 use tabesh_core::widgets::widgets;
@@ -23,6 +26,8 @@ pub struct Snapshot {
     /// The local date, `YYYY-MM-DD`.
     today: String,
     preferences: Preferences,
+    /// Whether RivaTuner Statistics Server is on this PC.
+    rtss_installed: bool,
     widgets: Vec<&'static str>,
     games: Vec<GameView>,
 }
@@ -95,6 +100,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
         stats: shared.stats(),
         today: windows::today(),
         preferences: shared.preferences(),
+        rtss_installed: rtss::executable().is_some(),
         widgets: widgets().iter().map(|w| w.id).collect(),
         games,
     }
@@ -109,11 +115,24 @@ fn saved<T>(result: std::io::Result<T>) -> Result<T, String> {
 }
 
 #[tauri::command]
-pub fn launch_game(
+pub async fn launch_game(
     app: AppHandle,
     id: String,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
+    // RivaTuner has to be running before the game to draw inside it. It is
+    // optional, so declining Windows' question must not stop the game.
+    let wants_rtss = shared.overlay_settings(known_game(&id)?.id()).enabled
+        && shared.preferences().renderer != Renderer::Window;
+    if wants_rtss && !rtss::available() && rtss::executable().is_some() {
+        let _ = blocking(|| {
+            rtss::start()?;
+            // Time to get ready to hook the game.
+            thread::sleep(Duration::from_secs(3));
+            Ok(())
+        })
+        .await;
+    }
     let game = known_game(&id)?;
     let running = shared
         .games()
@@ -177,6 +196,28 @@ pub fn set_fill_screen(
         s.fill_screen.remove(game.id());
     }))?;
     Ok(true)
+}
+
+/// Work that waits stays off the threads that serve the UI.
+async fn blocking(
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Sets up "overlay in true full screen": installs RivaTuner if need be and
+/// starts it.
+#[tauri::command]
+pub async fn setup_rtss() -> Result<(), String> {
+    blocking(|| {
+        if rtss::executable().is_none() {
+            rtss::install()?;
+        }
+        rtss::start()
+    })
+    .await
 }
 
 #[tauri::command]

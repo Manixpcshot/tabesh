@@ -1,10 +1,13 @@
-//! RivaTuner Statistics Server (installed with MSI Afterburner) draws text
+//! RivaTuner Statistics Server (by the author of MSI Afterburner) draws text
 //! inside games, exclusive fullscreen included, and offers shared memory for
-//! other programs to read frame rates and add lines. Tabesh never installs or
-//! starts it.
+//! other programs to read frame rates and add lines. Tabesh installs it only
+//! when the user asks, and starts it when a game is launched.
 
-use crate::windows::wide;
+use crate::windows::{self, wide, WinSystem};
 use std::mem::{size_of, zeroed};
+use std::path::PathBuf;
+use std::process::Command;
+use tabesh_core::{Hive, LaunchPlan, System};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::System::Memory::*;
 
@@ -114,6 +117,56 @@ impl Drop for Memory {
 
 pub fn available() -> bool {
     Memory::open().is_some()
+}
+
+/// Where RTSS is installed, if it is.
+pub fn executable() -> Option<PathBuf> {
+    let registered = WinSystem
+        .registry(
+            Hive::LocalMachine,
+            r"SOFTWARE\WOW6432Node\Unwinder\RTSS",
+            "InstallPath",
+        )
+        .map(PathBuf::from);
+    let usual = WinSystem
+        .dir("ProgramFiles(x86)")
+        .map(|dir| dir.join("RivaTuner Statistics Server").join("RTSS.exe"));
+    registered
+        .into_iter()
+        .chain(usual)
+        .find(|path| path.is_file())
+}
+
+/// Starts RTSS unless it is running. Windows may ask the user first.
+pub fn start() -> Result<(), String> {
+    if available() {
+        return Ok(());
+    }
+    let path = executable().ok_or("rtss_missing")?;
+    windows::launch(&LaunchPlan::Executable(path)).map_err(|code| format!("launch_failed:{code}"))
+}
+
+/// Installs RTSS with Windows' package manager, which downloads it from its
+/// publisher's mirror and checks its hash. Its window shows the progress.
+pub fn install() -> Result<(), String> {
+    let done = Command::new("winget")
+        .args(["install", "--id", "Guru3D.RTSS", "--exact", "--silent"])
+        .args(["--accept-package-agreements", "--accept-source-agreements"])
+        .status();
+    // winget also reports failure when the package is already there.
+    match (executable(), done) {
+        (Some(_), _) => Ok(()),
+        _ => Err("rtss_install".into()),
+    }
+}
+
+/// Whether RTSS draws inside this process.
+pub fn hooked(pid: u32) -> bool {
+    Memory::open().is_some_and(|memory| {
+        memory
+            .entries(8)
+            .any(|(entry, _)| memory.u32(entry) == Some(pid))
+    })
 }
 
 /// The frame rate RTSS measured for a process it has hooked.
