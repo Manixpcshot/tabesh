@@ -7,9 +7,11 @@ use crate::rtss;
 use crate::settings::Renderer;
 use crate::state::Shared;
 use crate::windows::{RegistryPrefs, WinSystem};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 use tabesh_core::display::{
     display_files, make_borderless, make_unity_borderless, restore, restore_unity, unity_key,
     DisplayFile,
@@ -34,7 +36,24 @@ fn unity_of(game: &dyn Game, shared: &Shared) -> Option<String> {
 
 /// Whether "full screen with overlay" can change the game's own settings.
 pub fn can_switch(app: &AppHandle, game: &dyn Game, shared: &Shared) -> bool {
-    !files_of(app, game).is_empty() || unity_of(game, shared).is_some()
+    !files_of(app, game).is_empty() || is_unity(game, shared)
+}
+
+/// [`unity_of`] for the window, which asks every second: finding a game's
+/// folder means reading the stores' lists, so the answer is kept for a while.
+fn is_unity(game: &dyn Game, shared: &Shared) -> bool {
+    type Looked = HashMap<&'static str, (Instant, bool)>;
+    static LOOKED: Mutex<Option<Looked>> = Mutex::new(None);
+    let mut looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let looked = looked.get_or_insert_with(HashMap::new);
+    match looked.get(game.id()) {
+        Some(&(at, unity)) if at.elapsed() < Duration::from_secs(30) => unity,
+        _ => {
+            let unity = unity_of(game, shared).is_some();
+            looked.insert(game.id(), (Instant::now(), unity));
+            unity
+        }
+    }
 }
 
 /// Returns whether one of the game's settings could be switched. With
