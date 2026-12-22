@@ -356,6 +356,13 @@ function Stop-Running([string] $path) {
     Wait-Until "$path is closed" { -not (Get-Running $path) }
 }
 
+# A system proxy the way some VPN apps write it, with a trailing slash, which
+# WinHTTP rejects with error 87. Nothing listens there, so Tabesh has to find
+# its own way round both problems.
+$internet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+Set-ItemProperty $internet ProxyServer 'http://127.0.0.1:1/'
+Set-ItemProperty $internet ProxyEnable 1 -Type DWord
+
 $copy = "$work\update\Tabesh.exe"
 New-Item -ItemType Directory -Force (Split-Path $copy) | Out-Null
 Copy-Item $Portable $copy
@@ -407,6 +414,7 @@ if ($canUpdate) {
         Stop-Running $installed
     }
 }
+Set-ItemProperty $internet ProxyEnable 0 -Type DWord
 # Shown on the run's summary page, so a skipped update is not mistaken for a tested one.
 if ($canUpdate) { Write-Host "::notice::Self-update tested: portable and installed copies went from $built to $latest." }
 else { Write-Host "::notice::Self-update not exercised: this build ($built) is not older than $latest." }
