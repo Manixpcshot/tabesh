@@ -130,7 +130,7 @@ mod tests {
             assert_eq!(game.detect(&sys), Detection::default());
             let id = game.steam_app_id;
             sys.file(
-                &format!("Steam/steamapps/appmanifest_{id}.acf"),
+                format!("Steam/steamapps/appmanifest_{id}.acf"),
                 "\"installdir\" \"Game\"",
             );
             sys.file(&format!("Steam/steamapps/common/Game/{}", game.path), "");
