@@ -9,6 +9,8 @@ param(
     [Parameter(Mandatory)] [string] $Setup
 )
 $ErrorActionPreference = 'Stop'
+# An annotation, so a failure can be read without the full log.
+trap { Write-Host "::error::line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"; break }
 $work = Join-Path $env:TEMP 'tabesh-smoke'
 $shots = New-Item -ItemType Directory -Force smoke
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
