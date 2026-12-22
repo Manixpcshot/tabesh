@@ -26,7 +26,15 @@ jobs:
         run: cargo test --locked -p tabesh-core
 
       - name: Lint
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+        # Repeats the diagnostics as one annotation, readable without the full log.
+        run: |
+          cargo clippy --locked --workspace --all-targets --message-format short -- -D warnings 2>&1 |
+            Tee-Object -Variable output
+          if ($LASTEXITCODE) {
+            $found = $output | ForEach-Object { "$_" } | Where-Object { $_ -match '(error|warning)(\[\w+\])?:' }
+            "::error::$(($found | Select-Object -First 40) -join '%0A')"
+            exit 1
+          }
 
       - name: Build portable and installer
         env:

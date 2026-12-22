@@ -5,9 +5,12 @@
 compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
 
 mod commands;
+mod fps;
 mod http;
 mod monitor;
 mod overlay;
+mod rtss;
+mod sensors;
 mod settings;
 mod state;
 mod updater;
@@ -31,6 +34,7 @@ fn main() {
             let shared = Arc::new(state::Shared::load(settings_path));
             updater::clean_up();
             monitor::spawn(shared.clone());
+            sensors::spawn(shared.clone());
             overlay::spawn(shared.clone());
             app.manage(shared);
             Ok(())
@@ -47,7 +51,15 @@ fn main() {
             commands::clear_game_path,
             updater::check_update,
             updater::install_update,
+            commands::allow_fps,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to start Tabesh");
+        .build(tauri::generate_context!())
+        .expect("failed to start Tabesh")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Both outlive the process unless cleared.
+                fps::stop_session();
+                rtss::release();
+            }
+        });
 }

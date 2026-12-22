@@ -38,12 +38,13 @@ New-File "$work\Portable\Brotato\Brotato.exe"
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
     preferences = @{ check_updates = $false }
-    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('ram', 'cpu', 'session', 'clock') } }
+    overlays = @{ 'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') } }
     game_paths = @{ brotato = "$work\Portable\Brotato" }
 }
 New-File "$config\settings.json" ($settings | ConvertTo-Json -Depth 5)
 
-# A stand-in game: a borderless window from an executable called GTA5.exe.
+# A stand-in game: a borderless window from an executable called GTA5.exe that
+# presents Direct3D frames (on the software rasteriser, as runners have no GPU).
 $gameDir = New-Item -ItemType Directory -Force "$work\fake"
 Set-Content "$gameDir\game.cs" @'
 using System; using System.Drawing; using System.Windows.Forms; using System.Runtime.InteropServices;
@@ -51,11 +52,33 @@ class Game : Form {
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [StructLayout(LayoutKind.Sequential)] struct SwapChain {
+        public uint Width, Height, Numerator, Denominator, Format, Scanline, Scaling, Count, Quality, Usage, Buffers;
+        public IntPtr Window; public int Windowed; public uint Effect, Flags;
+    }
+    [DllImport("d3d11.dll")] static extern int D3D11CreateDeviceAndSwapChain(IntPtr adapter, int driver,
+        IntPtr software, uint flags, IntPtr levels, uint count, uint sdk, ref SwapChain description,
+        out IntPtr chain, out IntPtr device, out int level, out IntPtr context);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Present(IntPtr self, uint sync, uint flags);
+    void StartFrames() {
+        var description = new SwapChain { Format = 28, Count = 1, Usage = 0x20, Buffers = 1, Window = Handle, Windowed = 1 };
+        IntPtr chain, device, context; int level;
+        // 5 is the WARP driver, 7 the SDK version.
+        Marshal.ThrowExceptionForHR(D3D11CreateDeviceAndSwapChain(IntPtr.Zero, 5, IntPtr.Zero, 0, IntPtr.Zero,
+            0, 7, ref description, out chain, out device, out level, out context));
+        // Present is the ninth method of IDXGISwapChain.
+        var present = (Present)Marshal.GetDelegateForFunctionPointer(
+            Marshal.ReadIntPtr(Marshal.ReadIntPtr(chain), 8 * IntPtr.Size), typeof(Present));
+        var timer = new Timer { Interval = 15 };
+        timer.Tick += delegate { present(chain, 0, 0); };
+        timer.Start();
+    }
     protected override void OnShown(EventArgs e) {
         base.OnShown(e);
         // Windows only lets the "last input" process take focus; tap Alt first.
         keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);
         SetForegroundWindow(Handle);
+        StartFrames();
     }
     [STAThread] static void Main() {
         SetProcessDPIAware();
@@ -144,6 +167,19 @@ function Get-Cards {
     $cards
 }
 
+# The texts of the "This PC" panel, in order: each tile's name, value and detail.
+function Get-SystemPanel {
+    $names = @(Get-Elements | ForEach-Object { "$($_.Current.Name)".Trim() } | Where-Object { $_ })
+    $start = [array]::IndexOf($names, 'This PC')
+    if ($start -lt 0) { return @() }
+    $names[$start..($names.Count - 1)]
+}
+
+function Get-Tile([string[]] $panel, [string] $name) {
+    $at = [array]::IndexOf($panel, $name)
+    if ($at -ge 0) { $panel[$at + 1] }
+}
+
 function Invoke-Button([string] $name) {
     Wait-Until "button '$name'" {
         $button = Get-Elements | Where-Object {
@@ -220,6 +256,19 @@ try {
     [Win]::ShowWindow($game.MainWindowHandle, 6) | Out-Null # SW_MINIMIZE
     Wait-Until 'the overlay hides while the game is minimised' { -not [Win]::IsWindowVisible($overlay) }
     Wait-Until 'GTA V is reported as running' { (Get-Cards).'gta-v' -eq 'running' }
+    try {
+        Wait-Until 'the system panel reads the processor, memory and frame rate' {
+            $panel = @(Get-SystemPanel)
+            (Get-Tile $panel 'Processor') -match '^\d+%$' -and
+            (Get-Tile $panel 'Memory') -match '^[\d.]+ GB$' -and
+            (Get-Tile $panel 'Frame rate (FPS)') -match '^\d+$' -and
+            [int](Get-Tile $panel 'Frame rate (FPS)') -ge 20
+        }
+    }
+    finally {
+        # An annotation, so the readings can be checked without the full log.
+        Write-Host "::notice::$((Get-SystemPanel) -join ' | ')"
+    }
     Save-Screenshot 'running'
 
     Stop-Process $game

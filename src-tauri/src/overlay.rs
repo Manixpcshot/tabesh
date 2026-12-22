@@ -5,9 +5,10 @@
 //! modes (not exclusive fullscreen) and does not interact with anti-cheat.
 //! A global hotkey hides and shows it.
 
-use crate::settings::{Hotkey, OverlaySettings};
+use crate::rtss;
+use crate::settings::{Hotkey, Layout, OverlaySettings, Renderer};
 use crate::state::Shared;
-use crate::windows::{self, wide, CpuSampler};
+use crate::windows::{self, wide};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -17,7 +18,7 @@ use std::thread;
 use tabesh_core::overlay::{place, Rect};
 use tabesh_core::widgets::{find_widget, Reading};
 use tabesh_core::{catalog, find_game, Game};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -35,6 +36,9 @@ const HEADER: i32 = 22;
 const ROW: i32 = 24;
 const BAR: i32 = 14;
 const GAP: i32 = 6;
+/// The strip layout: row height and the space between readings.
+const STRIP: i32 = 26;
+const SPACING: i32 = 16;
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// Set by the hotkey.
@@ -49,14 +53,17 @@ struct Frame {
     background: u32,
     show_bars: bool,
     readings: Vec<Reading>,
+    /// Left and top of each reading in the strip layout, in pixels; empty for
+    /// the panel layout.
+    cells: Vec<(i32, i32)>,
     scale: f32,
 }
 
 /// Overlay-thread state.
 #[derive(Default)]
 struct Local {
-    cpu: CpuSampler,
-    load: Option<f32>,
+    /// Whether a line of ours may be on RTSS's display.
+    in_rtss: bool,
     hotkey: Option<Hotkey>,
     interval: u32,
 }
@@ -128,7 +135,6 @@ unsafe extern "system" fn window_proc(
     match message {
         WM_TIMER => {
             apply_preferences(window);
-            LOCAL.with_borrow_mut(|local| local.load = local.cpu.sample());
             update(window);
             0
         }
@@ -240,8 +246,8 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
 fn update(window: HWND) {
     let Some(shared) = SHARED.get() else { return };
     let visible = target(shared).and_then(|(game, settings, rect, game_window)| {
-        let mut metrics = windows::metrics();
-        metrics.cpu = LOCAL.with_borrow(|local| local.load);
+        let mut metrics = shared.metrics();
+        metrics.time = windows::metrics().time;
         metrics.session = shared
             .games()
             .get(game.id())
@@ -254,7 +260,24 @@ fn update(window: HWND) {
             .collect();
         (!readings.is_empty()).then_some((game, settings, rect, game_window, readings))
     });
-    let Some((game, settings, rect, game_window, readings)) = visible else {
+
+    // RTSS draws inside the game, which works even in exclusive fullscreen.
+    let through_rtss = visible.as_ref().is_some_and(|(_, _, _, _, readings)| {
+        let wanted = match shared.preferences().renderer {
+            Renderer::Rtss => true,
+            Renderer::Auto => windows::exclusive_fullscreen(),
+            Renderer::Window => false,
+        };
+        wanted && shared.preview().is_none() && rtss::show(&plain_text(readings))
+    });
+    if LOCAL.with_borrow_mut(|local| std::mem::replace(&mut local.in_rtss, through_rtss))
+        && !through_rtss
+    {
+        rtss::release();
+    }
+
+    let Some((game, settings, rect, game_window, readings)) = visible.filter(|_| !through_rtss)
+    else {
         // SAFETY: `window` is our live overlay window.
         unsafe { ShowWindow(window, SW_HIDE) };
         return;
@@ -262,23 +285,31 @@ fn update(window: HWND) {
 
     let scale = monitor_scale(game_window) * f32::from(settings.scale) / 100.0;
     let px = |value: i32| (value as f32 * scale).round() as i32;
-    let header = if settings.show_title { HEADER } else { 0 };
-    let rows: i32 = readings
-        .iter()
-        .map(|r| row_height(r, settings.show_bars) + GAP)
-        .sum();
-    let height = PADDING * 2 + header + rows - GAP;
+    let title = settings.show_title.then(|| match settings.layout {
+        Layout::Panel => format!("TABESH  ·  {}", game.title()),
+        Layout::Bar => "TABESH".to_string(),
+    });
     let margin = (
         px(i32::from(settings.margin_x)),
         px(i32::from(settings.margin_y)),
     );
-    let panel = place(rect, (px(WIDTH), px(height)), settings.corner, margin);
+    let (size, cells) = match settings.layout {
+        Layout::Panel => {
+            let header = if title.is_some() { HEADER } else { 0 };
+            let rows: i32 = readings
+                .iter()
+                .map(|r| row_height(r, settings.show_bars) + GAP)
+                .sum();
+            let height = PADDING * 2 + header + rows - GAP;
+            ((px(WIDTH), px(height)), Vec::new())
+        }
+        Layout::Bar => strip(window, scale, title.as_deref(), &readings, rect.width - margin.0),
+    };
+    let panel = place(rect, size, settings.corner, margin);
 
     FRAME.with_borrow_mut(|frame| {
         *frame = Frame {
-            title: settings
-                .show_title
-                .then(|| format!("TABESH  ·  {}", game.title())),
+            title,
             accent: settings
                 .accent
                 .as_deref()
@@ -287,6 +318,7 @@ fn update(window: HWND) {
             background: color(&settings.background).unwrap_or_else(|| rgb(12, 14, 22)),
             show_bars: settings.show_bars,
             readings,
+            cells,
             scale,
         };
     });
@@ -296,8 +328,7 @@ fn update(window: HWND) {
     unsafe {
         let alpha = (u32::from(settings.opacity) * 255 / 100) as u8;
         SetLayeredWindowAttributes(window, 0, alpha, LWA_ALPHA);
-        let region =
-            CreateRoundRectRgn(0, 0, panel.width + 1, panel.height + 1, px(16), px(16));
+        let region = CreateRoundRectRgn(0, 0, panel.width + 1, panel.height + 1, px(16), px(16));
         SetWindowRgn(window, region, 1);
         // Re-asserting topmost every tick keeps us above borderless games.
         SetWindowPos(
@@ -310,6 +341,98 @@ fn update(window: HWND) {
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
         InvalidateRect(window, null(), 0);
+    }
+}
+
+/// RTSS takes single-byte text.
+fn plain_text(readings: &[Reading]) -> String {
+    readings
+        .iter()
+        .map(|r| {
+            let value = r
+                .value
+                .replace('↓', "D")
+                .replace('↑', "U")
+                .replace(['—', '·'], "-");
+            format!("{:<9}{value}\n", r.label)
+        })
+        .collect()
+}
+
+/// Sizes the strip layout: readings side by side, wrapping onto further rows if
+/// they would be wider than `limit`. Returns the panel size and each position.
+fn strip(
+    window: HWND,
+    scale: f32,
+    title: Option<&str>,
+    readings: &[Reading],
+    limit: i32,
+) -> ((i32, i32), Vec<(i32, i32)>) {
+    let px = |value: i32| (value as f32 * scale).round() as i32;
+    // SAFETY: the device context is released and the fonts deleted below.
+    unsafe {
+        let dc = GetDC(window);
+        let small = font(scale, 11, FW_BOLD);
+        let large = font(scale, 14, FW_SEMIBOLD);
+        let original = SelectObject(dc, small);
+        let width = |font: HFONT, text: &str| {
+            let text: Vec<u16> = text.encode_utf16().collect();
+            let mut size = SIZE { cx: 0, cy: 0 };
+            SelectObject(dc, font);
+            GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size);
+            size.cx
+        };
+
+        let mut left = px(PADDING);
+        if let Some(title) = title {
+            left += width(small, title) + px(SPACING);
+        }
+        let start = left;
+        let (mut top, mut widest) = (px(6), 0);
+        let cells = readings
+            .iter()
+            .map(|reading| {
+                let cell = width(small, reading.label) + px(6) + width(large, &reading.value);
+                if left > start && left + cell + px(PADDING) > limit {
+                    left = start;
+                    top += px(STRIP);
+                }
+                let position = (left, top);
+                left += cell + px(SPACING);
+                widest = widest.max(left - px(SPACING) + px(PADDING));
+                position
+            })
+            .collect();
+
+        SelectObject(dc, original);
+        DeleteObject(small);
+        DeleteObject(large);
+        ReleaseDC(window, dc);
+        ((widest, top + px(STRIP) + px(6)), cells)
+    }
+}
+
+fn font(scale: f32, size: i32, weight: u32) -> HFONT {
+    let height = -(size as f32 * scale).round() as i32;
+    let face = wide("Segoe UI");
+    // SAFETY: `face` is NUL-terminated; the caller deletes the font.
+    unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            weight as _,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET as _,
+            OUT_DEFAULT_PRECIS as _,
+            CLIP_DEFAULT_PRECIS as _,
+            CLEARTYPE_QUALITY as _,
+            0,
+            face.as_ptr(),
+        )
     }
 }
 
@@ -383,24 +506,6 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
         FillRect(dc, &area, brush);
         DeleteObject(brush);
     };
-    let font = |size: i32, weight: u32| unsafe {
-        CreateFontW(
-            -px(size),
-            0,
-            0,
-            0,
-            weight as _,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET as _,
-            OUT_DEFAULT_PRECIS as _,
-            CLIP_DEFAULT_PRECIS as _,
-            CLEARTYPE_QUALITY as _,
-            0,
-            wide("Segoe UI").as_ptr(),
-        )
-    };
     let text = |content: &str, mut area: RECT, color: u32, format: u32| unsafe {
         let content = wide(content);
         SetTextColor(dc, color);
@@ -428,18 +533,43 @@ unsafe fn draw(dc: HDC, client: RECT, frame: &Frame) {
         frame.accent,
     );
 
-    let small = font(11, FW_BOLD);
-    let large = font(14, FW_SEMIBOLD);
+    let small = font(frame.scale, 11, FW_BOLD);
+    let large = font(frame.scale, 14, FW_SEMIBOLD);
     unsafe {
         SetBkMode(dc, TRANSPARENT as _);
         let original = SelectObject(dc, small);
         let mut top = PADDING;
-        if let Some(title) = &frame.title {
+        if !frame.cells.is_empty() {
+            let cell = |left: i32, top: i32| RECT {
+                left,
+                top,
+                right: client.right,
+                bottom: top + px(STRIP),
+            };
+            if let Some(title) = &frame.title {
+                text(title, cell(px(PADDING), px(6)), frame.accent, DT_LEFT);
+            }
+            for (reading, &(left, top)) in frame.readings.iter().zip(&frame.cells) {
+                SelectObject(dc, small);
+                text(reading.label, cell(left, top), rgb(150, 158, 180), DT_LEFT);
+                let mut size = SIZE { cx: 0, cy: 0 };
+                let label: Vec<u16> = reading.label.encode_utf16().collect();
+                GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32, &mut size);
+                SelectObject(dc, large);
+                let value = cell(left + size.cx + px(6), top);
+                text(&reading.value, value, rgb(240, 243, 252), DT_LEFT);
+            }
+        } else if let Some(title) = &frame.title {
             text(title, row(PADDING - 4, HEADER), frame.accent, DT_LEFT);
             top += HEADER;
         }
 
-        for reading in &frame.readings {
+        let rows = if frame.cells.is_empty() {
+            &frame.readings[..]
+        } else {
+            &[]
+        };
+        for reading in rows {
             SelectObject(dc, small);
             text(reading.label, row(top, ROW), rgb(150, 158, 180), DT_LEFT);
             SelectObject(dc, large);

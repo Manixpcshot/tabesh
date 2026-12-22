@@ -1,5 +1,6 @@
 //! State shared between the UI commands, the game monitor and the overlay.
 
+use crate::sensors::{Sample, Stats};
 use crate::settings::{OverlaySettings, Preferences, Settings};
 use crate::windows::WinSystem;
 use std::collections::HashMap;
@@ -7,6 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tabesh_core::widgets::Metrics;
 use tabesh_core::{Detection, Game};
 
 /// What the monitor last saw for one game.
@@ -24,6 +26,7 @@ pub struct Shared {
     /// Empty until the monitor's first pass.
     games: Mutex<HashMap<&'static str, GameState>>,
     preview: Mutex<Option<(&'static str, Instant)>>,
+    sample: Mutex<Sample>,
 }
 
 impl Shared {
@@ -33,6 +36,7 @@ impl Shared {
             settings_path,
             games: Mutex::default(),
             preview: Mutex::default(),
+            sample: Mutex::default(),
         }
     }
 
@@ -74,6 +78,18 @@ impl Shared {
     pub fn refresh(&self, game: &dyn Game) {
         let detection = self.detect(game);
         self.games().entry(game.id()).or_default().detection = detection;
+    }
+
+    pub fn set_sample(&self, sample: Sample) {
+        *lock(&self.sample) = sample;
+    }
+
+    pub fn metrics(&self) -> Metrics {
+        lock(&self.sample).metrics
+    }
+
+    pub fn stats(&self) -> Stats {
+        lock(&self.sample).stats.clone()
     }
 
     /// Show a game's overlay on the desktop for a few seconds.

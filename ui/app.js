@@ -104,6 +104,7 @@ async function savePreferences(change) {
   state.revision += 1;
   Object.assign(state.snapshot.preferences, change);
   applyPreferences();
+  renderSystem();
   await call("set_preferences", { preferences: state.snapshot.preferences });
 }
 
@@ -260,6 +261,155 @@ function updateCard(card, game) {
   card.querySelector(".switch input").checked = game.overlay.enabled;
 }
 
+// ---------- this PC ----------
+
+const GIB = 1073741824;
+const gb = (bytes) => (bytes / GIB).toFixed(1);
+const rate = (bytes) =>
+  bytes < 1000 * 1024
+    ? `${Math.round(bytes / 1024)} KB/s`
+    : `${(bytes / 1048576).toFixed(1)} MB/s`;
+const percentage = (load) => (load === null ? "—" : `${Math.round(load * 100)}%`);
+
+/** The system tiles. `history` is the column of `stats.history` to draw. */
+const TILES = [
+  {
+    id: "cpu",
+    history: 0,
+    value: (s) => percentage(s.cpu),
+    detail: (s) => s.cpu_name ?? "",
+  },
+  {
+    id: "gpu",
+    history: 1,
+    value: (s) => percentage(s.gpu),
+    detail: (s) => s.gpu_name ?? "",
+  },
+  {
+    id: "ram",
+    history: 2,
+    value: (s) => (s.ram_total ? `${gb(s.ram_used)} GB` : "—"),
+    detail: (s) =>
+      s.ram_total ? t("system.ram", { total: gb(s.ram_total), cache: gb(s.ram_cached) }) : "",
+  },
+  {
+    id: "vram",
+    value: (s) => (s.vram_used === null ? "—" : `${gb(s.vram_used)} GB`),
+    detail: (s) => (s.vram_total ? t("system.of", { total: gb(s.vram_total) }) : ""),
+    level: (s) => (s.vram_total ? s.vram_used / s.vram_total : 0),
+  },
+  {
+    id: "fps",
+    history: 3,
+    value: (s) => (s.fps === null ? "—" : String(Math.round(s.fps))),
+    detail: (s) => {
+      if (s.fps !== null) return t("system.low", { low: Math.round(s.fps_low) });
+      return s.game ? t("system.noFrames") : t("system.startGame");
+    },
+  },
+  {
+    id: "network",
+    value: (s) => (s.net_down === null ? "—" : `↓ ${rate(s.net_down)}`),
+    detail: (s) => (s.net_up === null ? "" : `↑ ${rate(s.net_up)}`),
+  },
+];
+
+/** A graph of the last minute. FPS scales to its own maximum, loads to 100%. */
+function graph(points, isLoad) {
+  const known = points.filter((p) => p !== null);
+  const top = isLoad ? 1 : Math.max(60, ...known) * 1.1;
+  return points
+    .map((p, i) => (p === null ? null : `${60 - points.length + i},${30 - (p / top) * 28}`))
+    .filter(Boolean)
+    .join(" ");
+}
+
+function createTile({ id, history }) {
+  const tile = h(
+    "article",
+    { className: "tile" },
+    h("h3", {}),
+    h("b", { dir: "ltr" }),
+    h("p", { dir: "auto" }),
+  );
+  tile.dataset.tile = id;
+  if (history === undefined) {
+    tile.append(h("i", {}, h("s", {})));
+  } else {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 59 31");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.append(document.createElementNS("http://www.w3.org/2000/svg", "polyline"));
+    tile.append(svg);
+  }
+  return tile;
+}
+
+async function allowFps() {
+  await call("allow_fps");
+  toast(t("fps.requested"));
+}
+
+/** Things that keep a part of the overlay from working, and what to do. */
+function notices(stats, preferences) {
+  const list = [];
+  if (!stats.fps_allowed && !stats.rtss) {
+    list.push(["fps.blocked", h("button", { type: "button", onclick: allowFps }, t("fps.allow"))]);
+  }
+  if (!stats.rtss && (stats.exclusive || preferences.renderer === "rtss")) {
+    list.push([stats.exclusive ? "system.exclusive" : "system.noRtss", null]);
+  }
+  return list;
+}
+
+let shownNotices;
+
+function renderSystem() {
+  const { stats, preferences } = state.snapshot;
+  const section = document.getElementById("system");
+  section.hidden = !preferences.show_dashboard;
+  if (section.hidden) return;
+  if (section.dataset.language !== preferences.language) {
+    section.dataset.language = preferences.language;
+    shownNotices = undefined;
+    section.replaceChildren(
+      h("h2", {}, t("system.title")),
+      h("div", { className: "tiles" }, TILES.map(createTile)),
+      h("div", { className: "notices" }),
+      h("p", { className: "hint tip" }),
+    );
+  }
+
+  for (const spec of TILES) {
+    const tile = section.querySelector(`[data-tile="${spec.id}"]`);
+    tile.querySelector("h3").textContent = t(`system.tile.${spec.id}`);
+    tile.querySelector("b").textContent = spec.value(stats);
+    const detail = tile.querySelector("p");
+    detail.textContent = spec.detail(stats);
+    detail.title = detail.textContent;
+    if (spec.history === undefined) {
+      const level = spec.level?.(stats);
+      tile.querySelector("i").hidden = level === undefined;
+      tile.querySelector("s").style.width = `${Math.min(level ?? 0, 1) * 100}%`;
+    } else {
+      const points = stats.history.map((sample) => sample[spec.history]);
+      tile.querySelector("polyline").setAttribute("points", graph(points, spec.id !== "fps"));
+    }
+  }
+
+  // Rebuilt only on change, so the button keeps keyboard focus.
+  const list = notices(stats, preferences);
+  const key = list.map(([text]) => text).join();
+  if (key !== shownNotices) {
+    shownNotices = key;
+    section
+      .querySelector(".notices")
+      .replaceChildren(...list.map(([text, action]) => h("div", {}, h("p", {}, t(text)), action)));
+  }
+  const hotkey = HOTKEYS[preferences.hotkey];
+  section.querySelector(".tip").textContent = hotkey ? t("system.tip", { hotkey }) : "";
+}
+
 /** Installed games first (running ones leading), then the rest. */
 function renderLibrary() {
   const { games } = state.snapshot;
@@ -274,6 +424,8 @@ function renderLibrary() {
     const members = sorted.filter((g) => (g.status !== "not_installed") === (group === "installed"));
     section.hidden = members.length === 0;
     section.querySelector("small").textContent = members.length;
+    // Groups share a row in a wide window, in proportion to their cards.
+    section.style.setProperty("--n", members.length);
     members.forEach((game, index) => {
       if (!cards.has(game.id)) cards.set(game.id, createCard(game));
       const card = cards.get(game.id);
@@ -409,6 +561,22 @@ function generalSection() {
       t("general.hotkeyHint"),
     ),
     row(
+      t("general.renderer"),
+      segmented(
+        ["auto", "window", "rtss"].map((value) => [value, t(`renderer.${value}`)]),
+        preferences.renderer,
+        (renderer) => save({ renderer }),
+      ),
+      t(state.snapshot.stats.rtss ? "general.rtssFound" : "general.rtssMissing"),
+    ),
+    row(
+      t("general.fps"),
+      state.snapshot.stats.fps_allowed
+        ? h("span", { className: "hint" }, t("general.fpsReady"))
+        : h("button", { type: "button", onclick: allowFps }, t("fps.allow")),
+      t("general.fpsHint"),
+    ),
+    row(
       t("general.refresh"),
       select(
         [250, 500, 1000, 2000].map((ms) => [String(ms), t("refresh.ms", { value: ms / 1000 })]),
@@ -445,6 +613,11 @@ function appearanceSection() {
       t("appearance.motion"),
       switchControl("", preferences.reduce_motion, (on) => save({ reduce_motion: on })),
       t("appearance.motionHint"),
+    ),
+    row(
+      t("appearance.dashboard"),
+      switchControl("", preferences.show_dashboard, (on) => save({ show_dashboard: on })),
+      t("appearance.dashboardHint"),
     ),
   ];
 }
@@ -508,6 +681,14 @@ function overlaySection() {
     row(
       t("overlay.enabled"),
       switchControl("", overlay.enabled, (enabled) => save({ enabled })),
+    ),
+    row(
+      t("overlay.layout"),
+      segmented(
+        ["panel", "bar"].map((value) => [value, t(`layout.${value}`)]),
+        overlay.layout,
+        (layout) => save({ layout }),
+      ),
     ),
     row(
       t("overlay.position"),
@@ -641,27 +822,40 @@ function drawPreview() {
   const game = gameById(state.game);
   const overlay = game.overlay;
   const [hour, minute] = new Date().toTimeString().split(":");
+  const bar = overlay.layout === "bar";
   const samples = {
-    ram: ["RAM", state.snapshot.ram ?? "7.4 / 15.9 GB  ·  47%", 0.47],
+    fps: ["FPS", "144"],
+    low: ["1% LOW", "112 FPS"],
+    frametime: ["FRAME", "6.9 ms"],
     cpu: ["CPU", "34%", 0.34],
+    gpu: ["GPU", "81%", 0.81],
+    vram: ["VRAM", "5.2 / 8.0 GB  ·  65%", 0.65],
+    ram: ["RAM", "7.4 / 15.9 GB  ·  47%", 0.47],
+    cache: ["CACHE", "3.1 GB"],
+    game: ["GAME RAM", "4.2 GB"],
+    network: ["NET", "↓ 1.2 MB/s  ↑ 90 KB/s"],
     session: ["SESSION", "0:12:45"],
     clock: ["TIME", `${hour}:${minute}`],
   };
 
   const hud = screen.querySelector(".hud");
   hud.hidden = overlay.widgets.length === 0;
+  hud.classList.toggle("bar", bar);
+  hud.style.maxWidth = bar ? `${(1280 - overlay.margin_x) / (overlay.scale / 100)}px` : "";
   hud.style.setProperty("--hud", overlay.accent ?? GAME_COLORS[game.id] ?? "#788cff");
   hud.style.background = overlay.background;
   hud.style.opacity = overlay.opacity / 100;
   hud.replaceChildren(
-    ...(overlay.show_title ? [h("header", {}, `TABESH  ·  ${game.title}`)] : []),
+    ...(overlay.show_title
+      ? [h("header", {}, bar ? "TABESH" : `TABESH  ·  ${game.title}`)]
+      : []),
     ...overlay.widgets.map((id) => {
       const [label, value, ratio] = samples[id];
       return h(
         "div",
         { className: "reading" },
         h("p", {}, h("span", {}, label), h("b", {}, value)),
-        ratio !== undefined && overlay.show_bars
+        ratio !== undefined && overlay.show_bars && !bar
           ? h("i", {}, h("s", { style: `width: ${ratio * 100}%` }))
           : null,
       );
@@ -883,7 +1077,11 @@ async function load() {
   state.snapshot = snapshot;
   if (state.draft) Object.assign(gameById(state.draft.id).overlay, state.draft.change);
   applyPreferences();
-  document.getElementById("ram").textContent = snapshot.ram?.split("·")[0].trim() ?? "—";
+  const { ram_used, ram_total } = snapshot.stats;
+  document.getElementById("ram").textContent = ram_total
+    ? `${gb(ram_used)} / ${gb(ram_total)} GB`
+    : "—";
+  renderSystem();
   renderLibrary();
   return true;
 }

@@ -1,12 +1,13 @@
 //! The API the web UI calls. Errors are codes that the UI translates.
 
+use crate::sensors::Stats;
 use crate::settings::{OverlaySettings, Preferences};
 use crate::state::Shared;
 use crate::windows;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tabesh_core::widgets::{find_widget, widgets};
+use tabesh_core::widgets::widgets;
 use tabesh_core::{catalog, find_game, locate_manual, FeatureKind, Game, GameStatus};
 use tauri::{AppHandle, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -14,7 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Serialize)]
 pub struct Snapshot {
     version: String,
-    ram: Option<String>,
+    stats: Stats,
     preferences: Preferences,
     widgets: Vec<&'static str>,
     games: Vec<GameView>,
@@ -42,7 +43,6 @@ struct FeatureView {
 
 #[tauri::command]
 pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
-    let metrics = windows::metrics();
     let games = catalog()
         .iter()
         .map(|&game| {
@@ -80,11 +80,9 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
 
     Snapshot {
         version: app.package_info().version.to_string(),
-        ram: find_widget("ram")
-            .and_then(|w| w.read(&metrics))
-            .map(|r| r.value),
+        stats: shared.stats(),
         preferences: shared.preferences(),
-        widgets: widgets().iter().map(|w| w.id()).collect(),
+        widgets: widgets().iter().map(|w| w.id).collect(),
         games,
     }
 }
@@ -165,6 +163,14 @@ pub fn set_preferences(
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
     saved(shared.update_settings(|s| s.preferences = preferences))
+}
+
+/// Asks Windows, with its own confirmation prompt, to add this user to the
+/// "Performance Log Users" group, whose members may read frame timings. Takes
+/// effect at the next sign-in.
+#[tauri::command]
+pub fn allow_fps() -> Result<(), String> {
+    windows::join_performance_log_users().map_err(|code| format!("allow_fps:{code}"))
 }
 
 /// Asks the user where a game is. Returns `false` if they cancel. Async, because
