@@ -8,11 +8,14 @@ use std::ptr::{null, null_mut};
 use tabesh_core::widgets::Metrics;
 use tabesh_core::{Hive, LaunchPlan, System};
 use windows_sys::core::BOOL;
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{ERROR_SUCCESS, FILETIME, HWND, LPARAM, SYSTEMTIME};
 use windows_sys::Win32::System::Registry::{
     RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
 };
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::SystemInformation::{
+    GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
+use windows_sys::Win32::System::Threading::GetSystemTimes;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SW_SHOWNORMAL,
@@ -89,16 +92,54 @@ fn shell_open(target: &[u16], directory: Option<&Path>) -> Result<(), usize> {
     }
 }
 
+/// Instant readings. CPU load needs two samples (see [`CpuSampler`]) and the
+/// session time needs to know which game is on screen, so both are left empty.
 pub fn metrics() -> Metrics {
+    let mut metrics = Metrics {
+        time: Some(local_time()),
+        ..Metrics::default()
+    };
     // SAFETY: MEMORYSTATUSEX is plain data and `dwLength` is set as required.
     let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0 {
-        return Metrics::default();
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        metrics.ram_total = status.ullTotalPhys;
+        metrics.ram_used = status.ullTotalPhys - status.ullAvailPhys;
     }
-    Metrics {
-        ram_total: status.ullTotalPhys,
-        ram_used: status.ullTotalPhys - status.ullAvailPhys,
+    metrics
+}
+
+fn local_time() -> (u8, u8) {
+    // SAFETY: SYSTEMTIME is plain data that GetLocalTime fills.
+    let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut now) };
+    (now.wHour as u8, now.wMinute as u8)
+}
+
+/// Whole-system CPU load between consecutive calls.
+#[derive(Default)]
+pub struct CpuSampler {
+    previous: Option<(u64, u64)>,
+}
+
+impl CpuSampler {
+    pub fn sample(&mut self) -> Option<f32> {
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut idle, mut kernel, mut user) = (zero, zero, zero);
+        // SAFETY: three valid out-pointers.
+        if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+            return None;
+        }
+        let ticks = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        // Kernel time includes idle time.
+        let current = (ticks(idle), ticks(kernel) + ticks(user));
+        let (idle_before, total_before) = self.previous.replace(current)?;
+        let total = current.1.saturating_sub(total_before);
+        let idle = current.0.saturating_sub(idle_before);
+        (total > 0).then(|| 1.0 - idle.min(total) as f32 / total as f32)
     }
 }
 

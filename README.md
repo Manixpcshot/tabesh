@@ -17,12 +17,15 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 
 ## What it does
 
-- Finds **GTA V** (Steam, Epic Games, Rockstar; Legacy and Enhanced) and
-  **Minecraft Java** (official Minecraft Launcher).
-- Shows each as not installed, ready, or running.
-- Starts an installed game through its own launcher.
-- Draws a per-game overlay with live system RAM usage; corner, opacity and widgets
-  are configurable.
+- Finds **GTA V** (Steam, Epic Games, Rockstar; Legacy and Enhanced),
+  **Minecraft Java** (official Minecraft Launcher) and **Brotato** (Steam, Epic Games).
+- Lets you point it at a game folder or `.exe` if it misses one.
+- Lists installed games first, shows whether each is ready or running, and starts
+  it through its launcher.
+- Draws a per-game overlay with RAM, CPU, session time and clock widgets. Position,
+  margins, size, opacity, colours, widget order and a show/hide hotkey
+  (default <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>) are configurable, with a live preview.
+- English and Persian interface, with its own title bar (<kbd>F11</kbd> for full screen).
 
 The overlay is a separate click-through window. It works with **Borderless** and
 **Windowed** modes, not exclusive fullscreen, and injects nothing into the game.

@@ -1,7 +1,7 @@
 //! Minecraft: Java Edition with the official Minecraft Launcher.
 
 use super::{Feature, FeatureKind, Game};
-use crate::{Detection, LaunchPlan, ProcessInfo, System};
+use crate::{Detection, LaunchPlan, Note, ProcessInfo, System};
 use std::fs;
 use std::path::Path;
 
@@ -33,14 +33,24 @@ impl Game for MinecraftJava {
             (Some((source, launch)), true) => Detection::found(source, launch),
             (Some(_), false) => Detection {
                 installation: None,
-                note: Some("لانچر پیدا شد؛ بازی را یک بار از داخل آن دانلود کنید."),
+                note: Some(Note::DownloadGameFirst),
             },
             (None, true) => Detection {
                 installation: None,
-                note: Some("فایل‌های بازی پیدا شد، اما لانچر رسمی Minecraft نصب نیست."),
+                note: Some(Note::LauncherMissing),
             },
             (None, false) => Detection::default(),
         }
+    }
+
+    // A launcher, not the game: these start Java for us.
+    fn manual_executables(&self) -> &'static [&'static str] {
+        &[
+            "MinecraftLauncher.exe",
+            "Minecraft.exe",
+            "prismlauncher.exe",
+            "MultiMC.exe",
+        ]
     }
 
     fn is_game_process(&self, process: &ProcessInfo) -> bool {
@@ -66,12 +76,10 @@ impl Game for MinecraftJava {
         &[
             Feature {
                 kind: FeatureKind::Training,
-                title: "ابزار تمرین (تک‌نفره)",
                 available: false,
             },
             Feature {
                 kind: FeatureKind::Mods,
-                title: "مدیریت ماد",
                 available: false,
             },
         ]

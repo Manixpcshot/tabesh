@@ -2,47 +2,126 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::{fs, io, path::Path};
-use tabesh_core::overlay::Corner;
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+use tabesh_core::overlay::Anchor;
+use tabesh_core::widgets::find_widget;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    pub preferences: Preferences,
     /// Per-game overlay preferences, keyed by game id.
     pub overlays: BTreeMap<String, OverlaySettings>,
+    /// Game locations chosen by hand, keyed by game id.
+    pub game_paths: BTreeMap<String, PathBuf>,
+}
+
+/// App-wide choices.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    /// `en` or `fa`.
+    pub language: String,
+    /// Launcher accent colour, `#rrggbb`.
+    pub accent: String,
+    /// `compact` or `large`.
+    pub card_size: String,
+    pub reduce_motion: bool,
+    pub minimize_on_launch: bool,
+    /// Global shortcut that hides or shows the overlay.
+    pub hotkey: Hotkey,
+    /// How often the overlay refreshes.
+    pub refresh_ms: u32,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: "en".into(),
+            accent: "#7c8cff".into(),
+            card_size: "large".into(),
+            reduce_motion: false,
+            minimize_on_launch: false,
+            hotkey: Hotkey::CtrlShiftO,
+            refresh_ms: 500,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Hotkey {
+    Off,
+    CtrlShiftO,
+    CtrlAltO,
+    CtrlShiftF10,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlaySettings {
     pub enabled: bool,
-    #[serde(with = "CornerDef")]
-    pub corner: Corner,
-    /// Percent, kept within [`OPACITY_RANGE`].
+    #[serde(with = "AnchorDef")]
+    pub corner: Anchor,
+    /// Distance from the game window's edges, in unscaled pixels.
+    pub margin_x: u16,
+    pub margin_y: u16,
+    /// Size in percent.
+    pub scale: u16,
+    /// Percent.
     pub opacity: u8,
-    /// Widget ids the user switched off; new widgets are visible by default.
-    pub hidden_widgets: Vec<String>,
+    /// `#rrggbb`; `None` uses the game's colour.
+    pub accent: Option<String>,
+    pub background: String,
+    pub show_title: bool,
+    pub show_bars: bool,
+    /// Visible widget ids, top to bottom.
+    pub widgets: Vec<String>,
 }
-
-pub const OPACITY_RANGE: std::ops::RangeInclusive<u8> = 30..=100;
 
 impl Default for OverlaySettings {
     fn default() -> Self {
         Self {
             enabled: false,
-            corner: Corner::default(),
+            corner: Anchor::default(),
+            margin_x: 16,
+            margin_y: 16,
+            scale: 100,
             opacity: 85,
-            hidden_widgets: Vec::new(),
+            accent: None,
+            background: "#0c0e16".into(),
+            show_title: true,
+            show_bars: true,
+            widgets: vec!["ram".into()],
         }
     }
 }
 
+impl OverlaySettings {
+    /// Keeps values coming from the UI or a hand-edited file in range.
+    pub fn sanitize(&mut self) {
+        self.margin_x = self.margin_x.min(400);
+        self.margin_y = self.margin_y.min(400);
+        self.scale = self.scale.clamp(70, 200);
+        self.opacity = self.opacity.clamp(30, 100);
+        let mut seen = Vec::new();
+        self.widgets.retain(|id| {
+            let keep = find_widget(id).is_some() && !seen.contains(id);
+            seen.push(id.clone());
+            keep
+        });
+    }
+}
+
 #[derive(Serialize, Deserialize)]
-#[serde(remote = "Corner", rename_all = "kebab-case")]
-enum CornerDef {
+#[serde(remote = "Anchor", rename_all = "kebab-case")]
+enum AnchorDef {
     TopLeft,
+    TopCenter,
     TopRight,
     BottomLeft,
+    BottomCenter,
     BottomRight,
 }
 
@@ -51,7 +130,8 @@ impl Settings {
     pub fn load(path: &Path) -> Self {
         fs::read_to_string(path)
             .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
+            // PowerShell and Notepad may prepend a byte order mark.
+            .and_then(|text| serde_json::from_str(text.trim_start_matches('\u{feff}')).ok())
             .unwrap_or_default()
     }
 

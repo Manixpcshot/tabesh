@@ -58,6 +58,11 @@ impl Game for GtaV {
         Detection::default()
     }
 
+    fn manual_executables(&self) -> &'static [&'static str] {
+        // The launcher stub first, so a chosen folder starts the normal way.
+        &["PlayGTAV.exe", "GTA5_Enhanced.exe", "GTA5.exe"]
+    }
+
     fn is_game_process(&self, process: &ProcessInfo) -> bool {
         EXECUTABLES
             .iter()
@@ -68,12 +73,10 @@ impl Game for GtaV {
         &[
             Feature {
                 kind: FeatureKind::Training,
-                title: "ابزار تمرین (تک‌نفره)",
                 available: false,
             },
             Feature {
                 kind: FeatureKind::Mods,
-                title: "مادهای تک‌نفره",
                 available: false,
             },
         ]

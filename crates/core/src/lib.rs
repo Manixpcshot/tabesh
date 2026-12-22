@@ -7,7 +7,7 @@ pub mod stores;
 pub mod system;
 pub mod widgets;
 
-pub use games::{catalog, find_game, Feature, FeatureKind, Game};
+pub use games::{catalog, find_game, locate_manual, Feature, FeatureKind, Game};
 pub use system::{Hive, ProcessInfo, System};
 
 /// Where a game was found and how to start it through its own launcher.
@@ -31,8 +31,44 @@ pub enum LaunchPlan {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Detection {
     pub installation: Option<Installation>,
-    /// Extra explanation for the user, e.g. why a half-installed game is not launchable.
-    pub note: Option<&'static str>,
+    /// Why the user might need to act, e.g. why a half-installed game is not launchable.
+    pub note: Option<Note>,
+}
+
+/// Explanations the UI translates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    DownloadGameFirst,
+    LauncherMissing,
+    /// The location the user chose no longer contains the game.
+    ManualPathInvalid,
+}
+
+impl Note {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::DownloadGameFirst => "download_game_first",
+            Self::LauncherMissing => "launcher_missing",
+            Self::ManualPathInvalid => "manual_path_invalid",
+        }
+    }
+}
+
+/// Source name of a location the user chose by hand.
+pub const MANUAL_SOURCE: &str = "manual";
+
+/// Detects `game`, letting a location chosen by the user win. If that location
+/// has gone stale, fall back to automatic detection and say so.
+pub fn detect(game: &dyn Game, sys: &dyn System, manual: Option<&std::path::Path>) -> Detection {
+    let Some(path) = manual else {
+        return game.detect(sys);
+    };
+    if let Some(launch) = locate_manual(game, path) {
+        return Detection::found(MANUAL_SOURCE, launch);
+    }
+    let mut detection = game.detect(sys);
+    detection.note = Some(Note::ManualPathInvalid);
+    detection
 }
 
 impl Detection {
@@ -100,6 +136,28 @@ mod tests {
         assert_eq!(ids.len(), catalog().len());
         assert!(find_game("gta-v").is_some());
         assert!(find_game("minecraft-java").is_some());
+        assert!(find_game("brotato").is_some());
         assert!(find_game("nope").is_none());
+    }
+
+    #[test]
+    fn manual_locations() {
+        use crate::system::fake::FakeSystem;
+        let sys = FakeSystem::new();
+        let game = find_game("brotato").unwrap();
+        let exe = sys.file("Portable/Brotato/Brotato.exe", "");
+        let other = sys.file("Portable/Brotato/readme.exe", "");
+        let folder = exe.parent().unwrap();
+        let found = Detection::found(MANUAL_SOURCE, LaunchPlan::Executable(exe.clone()));
+
+        assert_eq!(detect(game, &sys, Some(folder)), found);
+        assert_eq!(detect(game, &sys, Some(&exe)), found);
+        assert_eq!(locate_manual(game, &other), None);
+
+        std::fs::remove_file(&exe).unwrap();
+        let stale = detect(game, &sys, Some(folder));
+        assert_eq!(stale.installation, None);
+        assert_eq!(stale.note, Some(Note::ManualPathInvalid));
+        assert_eq!(detect(game, &sys, None), Detection::default());
     }
 }

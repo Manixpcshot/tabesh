@@ -1,125 +1,805 @@
-// The launcher UI. Game facts come from Rust; this file only draws them.
+// The launcher UI. Game facts and settings come from Rust; this file draws them.
 const { invoke } = window.__TAURI__.core;
+const appWindow = window.__TAURI__.window.getCurrentWindow();
 
-const STATUS = {
-  not_installed: "نصب نیست",
-  ready: "آمادهٔ اجرا",
-  running: "در حال اجرا",
+const SECTIONS = ["general", "appearance", "overlay", "games", "about"];
+const ANCHORS = [
+  "top-left",
+  "top-center",
+  "top-right",
+  "bottom-left",
+  "bottom-center",
+  "bottom-right",
+];
+const HOTKEYS = {
+  off: null,
+  "ctrl-shift-o": "Ctrl + Shift + O",
+  "ctrl-alt-o": "Ctrl + Alt + O",
+  "ctrl-shift-f10": "Ctrl + Shift + F10",
 };
+const ACCENTS = ["#7c8cff", "#ff7a3d", "#54d66e", "#f0b64a", "#e95ca8", "#3cc8e0"];
+/** Each game's own colour; also used by the native overlay. */
+const GAME_COLORS = { "gta-v": "#ff7a3d", "minecraft-java": "#54d66e", brotato: "#f0b64a" };
 
+const state = {
+  snapshot: null,
+  page: "library",
+  section: "general",
+  game: "gta-v",
+  /** Bumped on every change, so a snapshot requested earlier is not applied. */
+  revision: 0,
+};
 const cards = new Map();
 let toastTimer;
+
+// ---------- helpers ----------
+
+function t(key, values = {}) {
+  const language = state.snapshot?.preferences.language === "fa" ? "fa" : "en";
+  const text = STRINGS[language][key] ?? STRINGS.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+}
+
+/** Builds an element. Text is always set as text, never parsed as HTML. */
+function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (name.startsWith("on")) element.addEventListener(name.slice(2), value);
+    else if (name in element && name !== "list") element[name] = value;
+    else element.setAttribute(name, value);
+  }
+  element.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return element;
+}
 
 function toast(message) {
   const element = document.getElementById("toast");
   element.textContent = message;
   element.classList.add("visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => element.classList.remove("visible"), 3500);
+  toastTimer = setTimeout(() => element.classList.remove("visible"), 4000);
 }
 
-async function call(command, args) {
+function explain(error, game) {
+  const [code, ...detail] = String(error).split(":");
+  const values = { detail: detail.join(":"), files: game?.executables.join(", ") };
+  return STRINGS.en[`error.${code}`] ? t(`error.${code}`, values) : String(error);
+}
+
+async function call(command, args, game) {
   try {
     return await invoke(command, args);
   } catch (error) {
-    toast(String(error));
+    toast(explain(error, game));
     throw error;
   }
 }
 
-function createCard(game, widgets) {
-  const root = document.getElementById("card").content.firstElementChild.cloneNode(true);
-  const find = (selector) => root.querySelector(selector);
-  const card = { root, find, game };
-  root.dataset.game = game.id;
-  find("h2").textContent = game.title;
+const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
 
-  const save = async (change) => {
-    Object.assign(card.game.overlay, change);
-    render(card, card.game);
-    await call("set_overlay", { id: game.id, overlay: card.game.overlay });
-  };
+async function saveOverlay(game, change) {
+  state.revision += 1;
+  Object.assign(game.overlay, change);
+  renderLibrary();
+  await call("set_overlay", { id: game.id, overlay: game.overlay });
+}
 
-  find(".play").addEventListener("click", async () => {
-    await call("launch_game", { id: game.id });
-    toast(`لانچر ${game.title} در حال باز شدن است…`);
-  });
-  find(".enabled").addEventListener("change", (e) => save({ enabled: e.target.checked }));
-  find(".opacity").addEventListener("change", (e) => save({ opacity: Number(e.target.value) }));
-  for (const button of root.querySelectorAll("[data-corner]")) {
-    button.addEventListener("click", () => save({ corner: button.dataset.corner }));
-  }
-  for (const widget of widgets) {
-    const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.dataset.widget = widget.id;
-    box.addEventListener("change", () => {
-      const hidden = new Set(card.game.overlay.hidden_widgets);
-      if (box.checked) hidden.delete(widget.id);
-      else hidden.add(widget.id);
-      save({ hidden_widgets: [...hidden] });
-    });
-    label.append(box, ` ${widget.name}`);
-    find(".widgets").append(label);
-  }
-  find(".preview").addEventListener("click", () => call("preview_overlay", { id: game.id }));
+async function savePreferences(change) {
+  state.revision += 1;
+  Object.assign(state.snapshot.preferences, change);
+  applyPreferences();
+  await call("set_preferences", { preferences: state.snapshot.preferences });
+}
 
-  for (const feature of game.features) {
-    const item = document.createElement("li");
-    item.textContent = feature.available ? feature.title : `${feature.title} · به‌زودی`;
-    find(".features").append(item);
+async function locate(game, folder) {
+  const added = await call("pick_game_path", { id: game.id, folder }, game);
+  if (!added) return;
+  toast(t("game.added", { game: game.title }));
+  await reload();
+}
+
+function sourceText(game) {
+  if (!game.source) return "";
+  return game.source === "manual" ? t("source.manual") : t("source.via", { source: game.source });
+}
+
+// ---------- appearance and language ----------
+
+let appliedLanguage;
+
+function applyPreferences() {
+  const preferences = state.snapshot.preferences;
+  const root = document.documentElement;
+  root.style.setProperty("--ui-accent", preferences.accent);
+  root.classList.toggle("compact", preferences.card_size === "compact");
+  root.classList.toggle("calm", preferences.reduce_motion);
+  if (appliedLanguage === preferences.language) return;
+  appliedLanguage = preferences.language;
+  root.lang = preferences.language;
+  root.dir = t("dir");
+  for (const element of document.querySelectorAll("[data-i18n]")) {
+    element.textContent = t(element.dataset.i18n);
   }
+  for (const element of document.querySelectorAll("[data-i18n-label]")) {
+    element.setAttribute("aria-label", t(element.dataset.i18nLabel));
+    element.title = t(element.dataset.i18nLabel);
+  }
+  for (const card of cards.values()) card.remove();
+  cards.clear();
+}
+
+// ---------- library ----------
+
+function createCard(game) {
+  const card = h(
+    "article",
+    { className: "card" },
+    h(
+      "div",
+      { className: "art" },
+      h("span", { className: "status" }),
+      h("div", {}, h("h3", { dir: "ltr" }, game.title), h("p", { className: "source" })),
+    ),
+    h(
+      "div",
+      { className: "body" },
+      h("p", { className: "note" }),
+      h(
+        "div",
+        { className: "actions when-installed" },
+        h("button", {
+          type: "button",
+          className: "primary play",
+          onclick: async () => {
+            await call("launch_game", { id: game.id }, gameById(game.id));
+            toast(t("game.launching", { game: game.title }));
+            if (state.snapshot.preferences.minimize_on_launch) appWindow.minimize();
+          },
+        }),
+        switchControl(t("game.overlay"), false, (enabled) =>
+          saveOverlay(gameById(game.id), { enabled }),
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "icon",
+            title: t("game.customize"),
+            "aria-label": t("game.customize"),
+            onclick: () => openSettings("overlay", game.id),
+          },
+          "⚙",
+        ),
+      ),
+      h(
+        "div",
+        { className: "actions when-missing" },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "primary locate",
+            onclick: () => card.classList.add("locating"),
+          },
+          t("game.locate"),
+        ),
+        h(
+          "button",
+          { type: "button", className: "choice", onclick: () => locate(gameById(game.id), true) },
+          t("game.folder"),
+        ),
+        h(
+          "button",
+          { type: "button", className: "choice", onclick: () => locate(gameById(game.id), false) },
+          t("game.file"),
+        ),
+      ),
+      h(
+        "ul",
+        { className: "features" },
+        game.features.map((feature) =>
+          h(
+            "li",
+            {},
+            t(`feature.${feature.kind}`) + (feature.available ? "" : ` · ${t("feature.soon")}`),
+          ),
+        ),
+      ),
+    ),
+  );
+  card.dataset.game = game.id;
+  card.style.setProperty("--accent", GAME_COLORS[game.id] ?? "var(--ui-accent)");
+  card.style.setProperty("--art", `url("assets/${game.id}.jpg")`);
   return card;
 }
 
-function render(card, game) {
-  card.game = game;
-  const { find, root } = card;
-  const status = game.status;
-  root.dataset.status = status ?? "scanning";
-  find(".status").textContent = STATUS[status] ?? "در حال بررسی…";
-  find(".source").textContent = game.source ? `از طریق ${game.source}` : "";
-  find(".note").textContent = status === "not_installed" ? (game.note ?? "") : "";
-
-  const play = find(".play");
+function updateCard(card, game) {
+  const status = game.status ?? "scanning";
+  const installed = status === "ready" || status === "running";
+  card.dataset.status = status;
+  if (installed) card.classList.remove("locating");
+  card.querySelector(".status").textContent = t(`status.${status}`);
+  card.querySelector(".source").textContent = sourceText(game);
+  card.querySelector(".note").textContent = game.note ? t(`note.${game.note}`) : "";
+  const play = card.querySelector(".play");
   play.disabled = status !== "ready";
-  play.textContent = status === "running" ? "در حال اجرا" : "▶ اجرا";
+  play.textContent = status === "running" ? t("game.running") : `▶  ${t("game.play")}`;
+  card.querySelector(".switch input").checked = game.overlay.enabled;
+}
 
-  const { overlay } = game;
-  // The overlay needs the game, but an enabled one can always be switched off.
-  const toggle = find(".enabled");
-  toggle.checked = overlay.enabled;
-  toggle.disabled = status === "not_installed" && !overlay.enabled;
-  const opacity = find(".opacity");
-  if (document.activeElement !== opacity) opacity.value = overlay.opacity;
-  for (const button of root.querySelectorAll("[data-corner]")) {
-    button.setAttribute("aria-pressed", button.dataset.corner === overlay.corner);
+/** Installed games first (running ones leading), then the rest. */
+function renderLibrary() {
+  const { games } = state.snapshot;
+  if (games.some((game) => game.status === null)) return;
+  document.querySelector(".loading").hidden = true;
+  const rank = { running: 0, ready: 1, not_installed: 2 };
+  const sorted = [...games].sort((a, b) => rank[a.status] - rank[b.status]);
+
+  for (const group of ["installed", "missing"]) {
+    const section = document.querySelector(`[data-group="${group}"]`);
+    const grid = section.querySelector(".grid");
+    const members = sorted.filter((g) => (g.status !== "not_installed") === (group === "installed"));
+    section.hidden = members.length === 0;
+    section.querySelector("small").textContent = members.length;
+    members.forEach((game, index) => {
+      if (!cards.has(game.id)) cards.set(game.id, createCard(game));
+      const card = cards.get(game.id);
+      // Only move cards that are out of place, to keep keyboard focus.
+      if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] ?? null);
+      updateCard(card, game);
+    });
   }
-  for (const box of root.querySelectorAll("[data-widget]")) {
-    box.checked = !overlay.hidden_widgets.includes(box.dataset.widget);
+}
+
+// ---------- settings controls ----------
+
+function switchControl(label, checked, onchange) {
+  return h(
+    "label",
+    { className: "switch" },
+    h("input", { type: "checkbox", checked, onchange: (e) => onchange(e.target.checked) }),
+    h("span", { className: "track" }),
+    h("span", {}, label),
+  );
+}
+
+function row(label, control, hint) {
+  return h(
+    "div",
+    { className: "row" },
+    h("div", {}, h("b", {}, label), hint ? h("p", {}, hint) : null),
+    control,
+  );
+}
+
+function segmented(options, selected, onpick) {
+  return h(
+    "div",
+    { className: "segmented" },
+    options.map(([value, label]) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "aria-pressed": String(value === selected),
+          onclick: () => onpick(value),
+        },
+        label,
+      ),
+    ),
+  );
+}
+
+function select(options, selected, onchange) {
+  const element = h(
+    "select",
+    { onchange: (e) => onchange(e.target.value) },
+    options.map(([value, label]) => h("option", { value }, label)),
+  );
+  element.value = selected;
+  return element;
+}
+
+function slider(value, { min, max, step, unit }, oninput, onchange) {
+  const output = h("output", { dir: "ltr" }, `${value}${unit}`);
+  const input = h("input", {
+    type: "range",
+    min,
+    max,
+    step,
+    value,
+    dir: "ltr",
+    oninput: (e) => {
+      output.textContent = `${e.target.value}${unit}`;
+      oninput(Number(e.target.value));
+    },
+    onchange: (e) => onchange(Number(e.target.value)),
+  });
+  return h("div", { className: "slider" }, input, output);
+}
+
+function swatches(colors, selected, onpick, extra) {
+  return h(
+    "div",
+    { className: "swatches" },
+    extra,
+    colors.map((color) =>
+      h("button", {
+        type: "button",
+        className: "swatch",
+        style: `--swatch: ${color}`,
+        "aria-label": color,
+        "aria-pressed": String(color === selected),
+        onclick: () => onpick(color),
+      }),
+    ),
+    h("input", {
+      type: "color",
+      value: selected ?? "#ffffff",
+      onchange: (e) => onpick(e.target.value),
+    }),
+  );
+}
+
+// ---------- settings pages ----------
+
+function generalSection() {
+  const preferences = state.snapshot.preferences;
+  const save = async (change) => {
+    await savePreferences(change);
+    renderSettings();
+  };
+  return [
+    row(
+      t("general.language"),
+      segmented(
+        [
+          ["en", "English"],
+          ["fa", "فارسی"],
+        ],
+        preferences.language,
+        (language) => save({ language }),
+      ),
+    ),
+    row(
+      t("general.minimize"),
+      switchControl("", preferences.minimize_on_launch, (on) => save({ minimize_on_launch: on })),
+      t("general.minimizeHint"),
+    ),
+    row(
+      t("general.hotkey"),
+      select(
+        Object.entries(HOTKEYS).map(([value, label]) => [value, label ?? t("hotkey.off")]),
+        preferences.hotkey,
+        (hotkey) => save({ hotkey }),
+      ),
+      t("general.hotkeyHint"),
+    ),
+    row(
+      t("general.refresh"),
+      select(
+        [250, 500, 1000, 2000].map((ms) => [String(ms), t("refresh.ms", { value: ms / 1000 })]),
+        String(preferences.refresh_ms),
+        (ms) => save({ refresh_ms: Number(ms) }),
+      ),
+    ),
+  ];
+}
+
+function appearanceSection() {
+  const preferences = state.snapshot.preferences;
+  const save = async (change) => {
+    await savePreferences(change);
+    renderSettings();
+  };
+  return [
+    row(
+      t("appearance.accent"),
+      swatches(ACCENTS, preferences.accent, (accent) => save({ accent })),
+    ),
+    row(
+      t("appearance.cards"),
+      segmented(
+        [
+          ["compact", t("appearance.compact")],
+          ["large", t("appearance.large")],
+        ],
+        preferences.card_size,
+        (card_size) => save({ card_size }),
+      ),
+    ),
+    row(
+      t("appearance.motion"),
+      switchControl("", preferences.reduce_motion, (on) => save({ reduce_motion: on })),
+      t("appearance.motionHint"),
+    ),
+  ];
+}
+
+function overlaySection() {
+  const game = gameById(state.game);
+  const overlay = game.overlay;
+  const save = async (change) => {
+    await saveOverlay(game, change);
+    renderSettings();
+  };
+  // Sliders redraw only the preview while dragging, so they keep the pointer.
+  const range = (key, limits) =>
+    slider(
+      overlay[key],
+      limits,
+      (value) => {
+        overlay[key] = value;
+        state.revision += 1;
+        drawPreview();
+      },
+      (value) => saveOverlay(game, { [key]: value }),
+    );
+
+  const hidden = state.snapshot.widgets.filter((id) => !overlay.widgets.includes(id));
+  const widgetRow = (id, index) => {
+    const on = index >= 0;
+    const move = (offset) => {
+      const widgets = [...overlay.widgets];
+      [widgets[index], widgets[index + offset]] = [widgets[index + offset], widgets[index]];
+      save({ widgets });
+    };
+    const arrow = (offset, label, symbol) =>
+      h(
+        "button",
+        {
+          type: "button",
+          className: "icon",
+          "aria-label": t(label),
+          disabled: !on || index + offset < 0 || index + offset >= overlay.widgets.length,
+          onclick: () => move(offset),
+        },
+        symbol,
+      );
+    return h(
+      "li",
+      {},
+      switchControl(t(`widget.${id}`), on, (checked) =>
+        save({
+          widgets: checked ? [...overlay.widgets, id] : overlay.widgets.filter((w) => w !== id),
+        }),
+      ),
+      arrow(-1, "overlay.up", "↑"),
+      arrow(1, "overlay.down", "↓"),
+    );
+  };
+
+  const controls = h(
+    "div",
+    { className: "controls" },
+    row(
+      t("overlay.enabled"),
+      switchControl("", overlay.enabled, (enabled) => save({ enabled })),
+    ),
+    row(
+      t("overlay.position"),
+      h(
+        "div",
+        { className: "anchors", dir: "ltr" },
+        ANCHORS.map((anchor) =>
+          h("button", {
+            type: "button",
+            "data-anchor": anchor,
+            title: t(`anchor.${anchor}`),
+            "aria-label": t(`anchor.${anchor}`),
+            "aria-pressed": String(anchor === overlay.corner),
+            onclick: () => save({ corner: anchor }),
+          }),
+        ),
+      ),
+    ),
+    row(t("overlay.marginX"), range("margin_x", { min: 0, max: 200, step: 4, unit: " px" })),
+    row(t("overlay.marginY"), range("margin_y", { min: 0, max: 200, step: 4, unit: " px" })),
+    row(t("overlay.scale"), range("scale", { min: 70, max: 200, step: 5, unit: "%" })),
+    row(t("overlay.opacity"), range("opacity", { min: 30, max: 100, step: 5, unit: "%" })),
+    row(
+      t("overlay.accent"),
+      swatches(
+        ACCENTS,
+        overlay.accent ?? undefined,
+        (accent) => save({ accent }),
+        h(
+          "button",
+          {
+            type: "button",
+            className: "chip",
+            "aria-pressed": String(!overlay.accent),
+            onclick: () => save({ accent: null }),
+          },
+          t("overlay.gameColor"),
+        ),
+      ),
+    ),
+    row(
+      t("overlay.background"),
+      swatches(["#0c0e16", "#000000", "#14213d", "#2a1033"], overlay.background, (background) =>
+        save({ background }),
+      ),
+    ),
+    row(
+      t("overlay.title"),
+      switchControl("", overlay.show_title, (show_title) => save({ show_title })),
+    ),
+    row(
+      t("overlay.bars"),
+      switchControl("", overlay.show_bars, (show_bars) => save({ show_bars })),
+    ),
+    h("h4", {}, t("overlay.widgets")),
+    h("p", { className: "hint" }, t("overlay.widgetsHint")),
+    h(
+      "ul",
+      { className: "widgets" },
+      overlay.widgets.map(widgetRow),
+      hidden.map((id) => widgetRow(id, -1)),
+    ),
+  );
+
+  const preview = h(
+    "div",
+    { className: "preview" },
+    h("h4", {}, t("overlay.live")),
+    h(
+      "div",
+      { className: "screen", dir: "ltr", style: `--art: url("assets/${game.id}.jpg")` },
+      h("div", { className: "stage" }, h("div", { className: "hud" })),
+    ),
+    h("p", { className: "hint" }, t("overlay.modeHint")),
+    h(
+      "div",
+      { className: "buttons" },
+      h(
+        "button",
+        {
+          type: "button",
+          className: "primary",
+          onclick: () => call("preview_overlay", { id: game.id }),
+        },
+        t("overlay.desktop"),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: async () => {
+            await call("apply_overlay_to_all", { id: game.id });
+            toast(t("overlay.applied"));
+            await reload();
+          },
+        },
+        t("overlay.applyAll"),
+      ),
+      h(
+        "button",
+        {
+          type: "button",
+          onclick: async () => {
+            await call("reset_overlay", { id: game.id });
+            await reload();
+          },
+        },
+        t("overlay.reset"),
+      ),
+    ),
+  );
+
+  return [
+    h(
+      "div",
+      { className: "tabs" },
+      segmented(
+        state.snapshot.games.map((g) => [g.id, g.title]),
+        game.id,
+        (id) => openSettings("overlay", id),
+      ),
+    ),
+    h("div", { className: "editor" }, controls, preview),
+  ];
+}
+
+/** Mirrors the native overlay (src-tauri/src/overlay.rs) on a 1280×720 stage. */
+function drawPreview() {
+  const screen = document.querySelector(".screen");
+  if (!screen || screen.clientWidth === 0) return;
+  const game = gameById(state.game);
+  const overlay = game.overlay;
+  const [hour, minute] = new Date().toTimeString().split(":");
+  const samples = {
+    ram: ["RAM", state.snapshot.ram ?? "7.4 / 15.9 GB  ·  47%", 0.47],
+    cpu: ["CPU", "34%", 0.34],
+    session: ["SESSION", "0:12:45"],
+    clock: ["TIME", `${hour}:${minute}`],
+  };
+
+  const hud = screen.querySelector(".hud");
+  hud.hidden = overlay.widgets.length === 0;
+  hud.style.setProperty("--hud", overlay.accent ?? GAME_COLORS[game.id] ?? "#788cff");
+  hud.style.background = overlay.background;
+  hud.style.opacity = overlay.opacity / 100;
+  hud.replaceChildren(
+    ...(overlay.show_title ? [h("header", {}, `TABESH  ·  ${game.title}`)] : []),
+    ...overlay.widgets.map((id) => {
+      const [label, value, ratio] = samples[id];
+      return h(
+        "div",
+        { className: "reading" },
+        h("p", {}, h("span", {}, label), h("b", {}, value)),
+        ratio !== undefined && overlay.show_bars
+          ? h("i", {}, h("s", { style: `width: ${ratio * 100}%` }))
+          : null,
+      );
+    }),
+  );
+
+  const [vertical, horizontal] = overlay.corner.split("-");
+  const zoom = overlay.scale / 100;
+  const width = hud.offsetWidth * zoom;
+  const height = hud.offsetHeight * zoom;
+  const x = {
+    left: overlay.margin_x,
+    center: (1280 - width) / 2,
+    right: 1280 - width - overlay.margin_x,
+  }[horizontal];
+  const y = vertical === "top" ? overlay.margin_y : 720 - height - overlay.margin_y;
+  hud.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+  screen.querySelector(".stage").style.transform = `scale(${screen.clientWidth / 1280})`;
+}
+
+function gamesSection() {
+  return [
+    h("p", { className: "hint" }, t("games.hint")),
+    ...state.snapshot.games.map((game) => {
+      const found = game.status === "ready" || game.status === "running";
+      return h(
+        "div",
+        { className: "location", "data-status": game.status },
+        h(
+          "div",
+          {},
+          h("b", {}, game.title),
+          h("p", {}, found ? sourceText(game) || t("games.auto") : t("games.none")),
+          game.manual_path ? h("code", { dir: "ltr" }, game.manual_path) : null,
+          game.note ? h("p", { className: "warning" }, t(`note.${game.note}`)) : null,
+          h("p", {}, t("games.expected", { files: game.executables.join(", ") })),
+        ),
+        h(
+          "div",
+          { className: "buttons" },
+          h("button", { type: "button", onclick: () => locate(game, true) }, t("game.folder")),
+          h("button", { type: "button", onclick: () => locate(game, false) }, t("game.file")),
+          game.manual_path
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  onclick: async () => {
+                    await call("clear_game_path", { id: game.id });
+                    await reload();
+                  },
+                },
+                t("games.useAuto"),
+              )
+            : null,
+        ),
+      );
+    }),
+  ];
+}
+
+function aboutSection() {
+  return [
+    h("h4", { dir: "ltr" }, "TABESH"),
+    h("p", {}, t("about.version", { version: state.snapshot.version })),
+    h("p", { className: "hint" }, t("about.text")),
+  ];
+}
+
+function renderSettings() {
+  if (state.page !== "settings" || !state.snapshot) return;
+  const sections = {
+    general: generalSection,
+    appearance: appearanceSection,
+    overlay: overlaySection,
+    games: gamesSection,
+    about: aboutSection,
+  };
+  document.querySelector("#settings aside").replaceChildren(
+    ...SECTIONS.map((section) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "aria-pressed": String(section === state.section),
+          onclick: () => openSettings(section),
+        },
+        t(`settings.${section}`),
+      ),
+    ),
+  );
+  const panel = document.querySelector("#settings .panel");
+  const scroll = panel.scrollTop;
+  panel.replaceChildren(h("h2", {}, t(`settings.${state.section}`)), ...sections[state.section]());
+  panel.scrollTop = scroll;
+  drawPreview();
+}
+
+function showPage(page) {
+  state.page = page;
+  for (const element of document.querySelectorAll(".page")) element.hidden = element.id !== page;
+  for (const button of document.querySelectorAll("nav button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.page === page));
   }
+  renderSettings();
+}
+
+function openSettings(section, game = state.game) {
+  state.section = section;
+  state.game = game;
+  showPage("settings");
+}
+
+// ---------- data ----------
+
+const locations = () =>
+  JSON.stringify(state.snapshot?.games.map((g) => [g.status, g.source, g.note, g.manual_path]));
+
+async function load() {
+  const revision = state.revision;
+  const snapshot = await invoke("snapshot");
+  if (revision !== state.revision) return false;
+  state.snapshot = snapshot;
+  applyPreferences();
+  document.getElementById("ram").textContent = snapshot.ram?.split("·")[0].trim() ?? "—";
+  renderLibrary();
+  return true;
+}
+
+/** Fetches fresh data after an action and redraws whatever is showing. */
+async function reload() {
+  state.revision += 1;
+  await load();
+  renderSettings();
 }
 
 async function refresh() {
   try {
-    const snapshot = await invoke("snapshot");
-    document.getElementById("ram").textContent = snapshot.ram ?? "—";
-    document.getElementById("version").textContent = `v${snapshot.version}`;
-    const list = document.getElementById("games");
-    if (cards.size === 0) list.replaceChildren();
-    for (const game of snapshot.games) {
-      let card = cards.get(game.id);
-      if (!card) {
-        card = createCard(game, snapshot.widgets);
-        cards.set(game.id, card);
-        list.append(card.root);
-      }
-      render(card, game);
+    const before = locations();
+    const first = !state.snapshot;
+    if (await load()) {
+      if (first) showPage(state.page);
+      else if (state.section === "games" && before !== locations()) renderSettings();
+      else if (state.section === "overlay") drawPreview();
     }
+    document.body.classList.toggle("maximized", await appWindow.isMaximized());
   } finally {
     setTimeout(refresh, 1000);
   }
 }
 
+// ---------- window ----------
+
+for (const button of document.querySelectorAll("nav button")) {
+  button.addEventListener("click", () => showPage(button.dataset.page));
+}
+document.getElementById("minimize").addEventListener("click", () => appWindow.minimize());
+document.getElementById("close").addEventListener("click", () => appWindow.close());
+document.getElementById("maximize").addEventListener("click", async () => {
+  if (await appWindow.isFullscreen()) await appWindow.setFullscreen(false);
+  else await appWindow.toggleMaximize();
+});
+window.addEventListener("keydown", async (event) => {
+  if (event.key !== "F11") return;
+  event.preventDefault();
+  await appWindow.setFullscreen(!(await appWindow.isFullscreen()));
+});
+window.addEventListener("resize", async () => {
+  drawPreview();
+  document.body.classList.toggle("maximized", await appWindow.isMaximized());
+});
+
+showPage("library");
 refresh();
