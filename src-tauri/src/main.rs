@@ -161,6 +161,8 @@ fn main() {
             rgb::rgb_zone,
             rgb::rgb_revive,
             rgb::rgb_effect,
+            rgb::rgb_restart,
+            rgb::rgb_report,
             clean::ram_view,
             clean::ram_clean,
             clean::temp_scan,

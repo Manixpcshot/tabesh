@@ -82,6 +82,7 @@ async function playEffect(part, id) {
     const parts = part === "all" ? Object.keys(RGB_PARTS) : [part];
     for (const each of parts) rgb.preview[each] = palette[0];
     renderControl();
+    if (rgbDevices().length) toast(t("control.previewOnly"));
     return;
   }
   if (effect.style === "static") {

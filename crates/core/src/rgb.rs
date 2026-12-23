@@ -10,6 +10,12 @@ pub const PORT: u16 = 6742;
 const VERSION: u32 = 4;
 /// OpenRGB's device type of a motherboard.
 const MOTHERBOARD: i32 = 0;
+/// The types whose uncounted zones are chains of lights to be woken: boards,
+/// coolers, strips, lights, cases and controller boxes (the fan hubs).
+const CHAINED: [i32; 6] = [MOTHERBOARD, 3, 4, 11, 15, 17];
+/// What OpenRGB 1.0 speaks. Anything less is an older one, which knows fewer
+/// boards and fan controllers.
+const CURRENT_SERVER: u32 = 6;
 /// Lights assumed on an addressable header nobody has counted. Data past the
 /// end of a shorter chain is simply ignored by it.
 const HEADER_LEDS: u32 = 120;
@@ -172,14 +178,16 @@ pub fn kind_name(kind: i32) -> &'static str {
 
 pub struct Client<S> {
     stream: S,
+    server: u32,
 }
 
 impl<S: Read + Write> Client<S> {
     pub fn new(stream: S) -> io::Result<Self> {
-        let mut client = Self { stream };
+        let mut client = Self { stream, server: 0 };
         client.send(0, PROTOCOL_VERSION, &VERSION.to_le_bytes())?;
         let answer = client.receive(PROTOCOL_VERSION)?;
-        if Reader(&answer).u32()? < VERSION {
+        client.server = Reader(&answer).u32()?;
+        if client.server < VERSION {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "this OpenRGB is too old",
@@ -187,6 +195,16 @@ impl<S: Read + Write> Client<S> {
         }
         client.send(0, CLIENT_NAME, b"Tabesh\0")?;
         Ok(client)
+    }
+
+    /// The newest protocol the server knows.
+    pub fn server_protocol(&self) -> u32 {
+        self.server
+    }
+
+    /// Older than OpenRGB 1.0.
+    pub fn outdated(&self) -> bool {
+        self.server < CURRENT_SERVER
     }
 
     pub fn count(&mut self) -> io::Result<u32> {
@@ -205,11 +223,11 @@ impl<S: Read + Write> Client<S> {
         (0..count).map(|index| self.device(index)).collect()
     }
 
-    /// Gives every addressable header of a motherboard some lights. OpenRGB
-    /// starts them at none, and then leaves whatever is plugged in (usually
+    /// Gives every addressable header of a motherboard or fan controller some
+    /// lights. OpenRGB starts them at none, and then leaves whatever is plugged in (usually
     /// the case fans) dark. `true` if the device changed and must be read again.
     pub fn wake(&mut self, index: u32, device: &Device) -> io::Result<bool> {
-        if device.kind != MOTHERBOARD {
+        if !CHAINED.contains(&device.kind) {
             return Ok(false);
         }
         let mut woke = false;
@@ -741,6 +759,19 @@ mod tests {
         device.zones[1].leds = 0;
         assert!(client.wake(0, &device).unwrap());
         assert_eq!(sent(&client), [(RESIZE_ZONE, vec![1, 0, 0, 0, 120, 0, 0, 0])]);
+    }
+
+    #[test]
+    fn wakes_fan_controllers_and_tells_old_servers() {
+        let mut device = parse(BOARD).unwrap();
+        device.zones[1].leds = 0;
+        let mut client = client(Vec::new());
+        device.kind = 1; // Memory.
+        assert!(!client.wake(0, &device).unwrap());
+        device.kind = 4; // An ARGB controller.
+        assert!(client.wake(0, &device).unwrap());
+        assert_eq!(client.server_protocol(), 5);
+        assert!(client.outdated());
     }
 
     #[test]
