@@ -289,7 +289,8 @@ function deviceCard(device) {
     rgbDo("rgb_mode", {
       index,
       mode: mode.name,
-      color: mode.takes_color ? device.color : null,
+      // Without a colour the lights keep theirs: headers may each have one.
+      color: null,
       ...change,
     });
   const slider = (key) =>

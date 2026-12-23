@@ -26,6 +26,8 @@ pub struct Snapshot {
     /// The local date, `YYYY-MM-DD`.
     today: String,
     preferences: Preferences,
+    /// Whether Windows starts Tabesh at sign-in.
+    autostart: bool,
     /// Whether RivaTuner Statistics Server is on this PC.
     rtss_installed: bool,
     widgets: Vec<&'static str>,
@@ -51,6 +53,7 @@ struct GameView {
     anti_cheat: bool,
     cheats: bool,
     features: Vec<FeatureView>,
+    favorite: bool,
 }
 
 #[derive(Serialize)]
@@ -98,6 +101,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                         available: f.available,
                     })
                     .collect(),
+                favorite: shared.is_favorite(game.id()),
             }
         })
         .collect();
@@ -107,6 +111,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
         stats: shared.stats(),
         today: windows::today(),
         preferences: shared.preferences(),
+        autostart: windows::autostart(),
         rtss_installed: rtss::executable().is_some(),
         widgets: widgets().iter().map(|w| w.id).collect(),
         games,
@@ -157,7 +162,12 @@ pub async fn launch_game(
     if shared.fills_screen(game.id()) {
         let _ = screen::keep_borderless(&app, game, &shared, false);
     }
-    windows::launch(&installation.launch).map_err(|code| format!("launch_failed:{code}"))
+    windows::launch(&installation.launch).map_err(|code| format!("launch_failed:{code}"))?;
+    let preferences = shared.preferences();
+    if preferences.minimize_on_launch && preferences.restore_after_game {
+        shared.bring_back_after(game.id());
+    }
+    Ok(())
 }
 
 /// "Full screen with overlay". Games rewrite their settings when they close, so
@@ -368,8 +378,7 @@ pub fn set_preferences(
     mut preferences: Preferences,
     shared: State<'_, Arc<Shared>>,
 ) -> Result<(), String> {
-    preferences.wallpaper_dim = preferences.wallpaper_dim.min(95);
-    preferences.zoom = preferences.zoom.clamp(80, 150);
+    preferences.sanitize();
     // Only picking or removing a picture changes this.
     preferences.wallpaper = shared.preferences().wallpaper;
     saved(shared.update_settings(|s| s.preferences = preferences))
@@ -423,4 +432,21 @@ pub fn clear_game_path(id: String, shared: State<'_, Arc<Shared>>) -> Result<(),
     }))?;
     shared.refresh(game);
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_favorite(id: String, on: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let game = known_game(&id)?;
+    saved(shared.update_settings(|s| {
+        if on {
+            s.favorites.insert(game.id().into());
+        } else {
+            s.favorites.remove(game.id());
+        }
+    }))
+}
+
+#[tauri::command]
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    saved(windows::set_autostart(on))
 }

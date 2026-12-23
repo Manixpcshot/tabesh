@@ -26,6 +26,8 @@ pub struct Settings {
     pub fill_screen_off: BTreeSet<String>,
     /// Installing RivaTuner failed or was declined, so Tabesh stops trying.
     pub rtss_declined: bool,
+    /// Games pinned to the front of the library.
+    pub favorites: BTreeSet<String>,
 }
 
 /// App-wide choices.
@@ -72,6 +74,20 @@ pub struct Preferences {
     pub auto_borderless: bool,
     /// Install RivaTuner without being asked, for games with an overlay.
     pub auto_rtss: bool,
+    /// When Windows starts Tabesh, go straight to the taskbar.
+    pub start_minimized: bool,
+    /// Show Tabesh again when a game it minimised for has closed.
+    pub restore_after_game: bool,
+    /// Library order: `default`, `name`, `played` or `recent`.
+    pub library_sort: String,
+}
+
+impl Preferences {
+    /// Keeps values coming from the UI or a file in range.
+    pub fn sanitize(&mut self) {
+        self.wallpaper_dim = self.wallpaper_dim.min(95);
+        self.zoom = self.zoom.clamp(80, 150);
+    }
 }
 
 impl Default for Preferences {
@@ -98,6 +114,9 @@ impl Default for Preferences {
             glass: false,
             auto_borderless: true,
             auto_rtss: true,
+            start_minimized: false,
+            restore_after_game: true,
+            library_sort: "default".into(),
         }
     }
 }
@@ -345,6 +364,38 @@ impl Settings {
             let _ = fs::rename(path, path.with_extension("json.bad"));
             Self::default()
         })
+    }
+
+    /// Takes the choices from a backup file. What describes the state of this
+    /// PC (pictures, changed game files, switched-on cheats) stays as it is.
+    /// `false` if the text is not a Tabesh backup.
+    pub fn import(&mut self, text: &str) -> bool {
+        let text = text.trim_start_matches('\u{feff}');
+        // Every field has a default, so any JSON object would otherwise pass.
+        let is_backup = serde_json::from_str::<serde_json::Value>(text)
+            .is_ok_and(|value| value["preferences"].is_object());
+        let Ok(mut backup) = serde_json::from_str::<Settings>(text) else {
+            return false;
+        };
+        if !is_backup {
+            return false;
+        }
+        backup.preferences.sanitize();
+        backup.preferences.wallpaper = self.preferences.wallpaper;
+        for (id, page) in &mut backup.pages {
+            page.art = self.pages.get(id).is_some_and(|current| current.art);
+        }
+        for (id, current) in &self.pages {
+            if current.art {
+                backup.pages.entry(id.clone()).or_insert_with(|| current.clone());
+            }
+        }
+        self.preferences = backup.preferences;
+        self.overlays = backup.overlays;
+        self.pages = backup.pages;
+        self.game_paths = backup.game_paths;
+        self.favorites = backup.favorites;
+        true
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {

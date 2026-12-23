@@ -586,6 +586,20 @@ try {
     }
     Start-Sleep 1
     Save-Screenshot 'settings'
+    # Starting with Windows is a real registry entry; on and off again.
+    $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Invoke-Button 'General'
+    Invoke-Switch 'Start with Windows'
+    Wait-Until 'Tabesh is set to start with Windows' {
+        (Get-ItemProperty $run -ErrorAction SilentlyContinue).Tabesh -like '*--autostart'
+    }
+    Start-Sleep 1
+    Save-Screenshot 'settings-general'
+    Invoke-Switch 'Start with Windows'
+    Wait-Until 'Tabesh no longer starts with Windows' {
+        -not (Get-ItemProperty $run -ErrorAction SilentlyContinue).Tabesh
+    }
+
     # The Control page, against a stand-in for OpenRGB's server.
     $rgbLog = "$work\openrgb.log"
     $fake = Start-Process python -PassThru -NoNewWindow -ArgumentList "`"$PSScriptRoot\fake-openrgb.py`"", "`"$rgbLog`""

@@ -4,6 +4,7 @@
 #[cfg(not(windows))]
 compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
 
+mod backup;
 mod cheats;
 mod commands;
 mod fps;
@@ -52,10 +53,18 @@ fn main() {
             let shared = Arc::new(state::Shared::load(settings_path));
             updater::clean_up();
             cheats::refresh_installed(&shared);
-            monitor::spawn(shared.clone());
+            monitor::spawn(app.handle().clone(), shared.clone());
             sensors::spawn(shared.clone());
             app.manage(shared.clone());
             menu::create(app.handle())?;
+            // Started by Windows at sign-in, rather than by the user.
+            if std::env::args().any(|arg| arg == windows::AUTOSTART_FLAG)
+                && shared.preferences().start_minimized
+            {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.minimize();
+                }
+            }
             overlay::spawn(app.handle().clone(), shared.clone());
             // For games set up before this was automatic. After the first look
             // at what is running.
@@ -90,6 +99,11 @@ fn main() {
             commands::apply_overlay_to_all,
             commands::preview_overlay,
             commands::set_preferences,
+            commands::set_favorite,
+            commands::set_autostart,
+            backup::export_settings,
+            backup::import_settings,
+            backup::reset_preferences,
             commands::pick_game_path,
             commands::clear_game_path,
             updater::check_update,

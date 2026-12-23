@@ -2,7 +2,15 @@
 const { invoke } = window.__TAURI__.core;
 const appWindow = window.__TAURI__.window.getCurrentWindow();
 
-const SECTIONS = ["general", "appearance", "games", "about"];
+/** The settings sections, each with the path of its icon on a 24px grid. */
+const SECTIONS = {
+  general: "M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6",
+  ingame: "M7 8h10a4 4 0 0 1 4 4v3a2.5 2.5 0 0 1-4.5 1.5L15 15H9l-1.5 1.5A2.5 2.5 0 0 1 3 15v-3a4 4 0 0 1 4-4ZM8 10v4M6 12h4M16 12h.01",
+  appearance: "M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2s0-2 1.500-2H17a4 4 0 0 0 4-4c0-5.500-4-10-9-10ZM7.5 12h.01M10 7.5h.01M15 8h.01",
+  games: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+  backup: "M12 3v11M8 10l4 4 4-4M4 17v3h16v-3",
+  about: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01",
+};
 const TABS = ["overview", "overlay", "cheats", "customize"];
 /** The blocks of a game's overview; `PageSettings::BLOCKS` in settings.rs. */
 const BLOCKS = ["overlay", "system", "tools", "location"];
@@ -168,7 +176,14 @@ async function savePreferences(change) {
   Object.assign(state.snapshot.preferences, change);
   applyPreferences();
   renderSystem();
+  renderLibrary();
   await call("set_preferences", { preferences: state.snapshot.preferences });
+}
+
+async function setFavorite(id, on) {
+  state.revision += 1;
+  await call("set_favorite", { id, on });
+  await reload();
 }
 
 async function locate(game, folder) {
@@ -244,6 +259,7 @@ function createCard(game) {
       h(
         "span",
         { className: "chips" },
+        h("span", { className: "pin", hidden: true }, "★"),
         h("span", { className: "cheat-badge", hidden: true }),
         h("span", { className: "hours", dir: "auto" }),
       ),
@@ -261,6 +277,9 @@ function updateCard(card, game) {
   card.dataset.status = status;
   dress(card, game);
   card.querySelector(".status").textContent = t(`status.${status}`);
+  const pin = card.querySelector(".pin");
+  pin.hidden = !game.favorite;
+  pin.title = t("library.pinned");
   const badge = card.querySelector(".cheat-badge");
   badge.hidden = !game.cheats;
   badge.textContent = `★ ${t("card.cheats")}`;
@@ -553,13 +572,32 @@ function renderSystem() {
   section.querySelector(".tip").textContent = hotkey ? t("system.tip", { hotkey }) : "";
 }
 
-/** Installed games first (running ones leading), then the rest. */
+const LIBRARY_SORTS = ["default", "name", "played", "recent"];
+
+/** Running games lead, then pinned ones, then the chosen order. */
+function libraryOrder(sort) {
+  const rank = { running: 0, ready: 1, not_installed: 2 };
+  const by = {
+    default: () => 0,
+    name: (a, b) => nameOf(a).localeCompare(nameOf(b)),
+    played: (a, b) => b.played.seconds - a.played.seconds,
+    recent: (a, b) => (b.played.last ?? "").localeCompare(a.played.last ?? ""),
+  }[sort] ?? (() => 0);
+  return (a, b) =>
+    (b.status === "running") - (a.status === "running") ||
+    b.favorite - a.favorite ||
+    by(a, b) ||
+    rank[a.status] - rank[b.status];
+}
+
+/** Installed games first, then the rest. */
 function renderLibrary() {
   const { games } = state.snapshot;
   if (games.some((game) => game.status === null)) return;
   document.querySelector(".loading").hidden = true;
-  const rank = { running: 0, ready: 1, not_installed: 2 };
-  const sorted = [...games].sort((a, b) => rank[a.status] - rank[b.status]);
+  const sorted = [...games].sort(libraryOrder(state.snapshot.preferences.library_sort));
+  document.getElementById("sort").value = state.snapshot.preferences.library_sort;
+  document.querySelector(".libbar").hidden = false;
 
   for (const group of ["installed", "missing"]) {
     const section = document.querySelector(`[data-group="${group}"]`);
@@ -634,76 +672,121 @@ function swatches(colors, selected, onpick, extra) {
 
 // ---------- settings pages ----------
 
+/** A titled card of related rows. */
+function group(title, ...rows) {
+  return h("section", { className: "group" }, title ? h("h4", {}, t(title)) : null, h("div", { className: "sheet" }, rows));
+}
+
+/** A row with an on/off switch, named after its label. */
+function toggleRow(label, checked, onchange, hint) {
+  return row(t(label), named(switchControl("", checked, onchange), t(label)), hint ? t(hint) : null);
+}
+
+/** Saves an app-wide choice and redraws the settings. */
+async function saveSetting(change) {
+  await savePreferences(change);
+  renderSettings();
+}
+
 function generalSection() {
   const preferences = state.snapshot.preferences;
-  const save = async (change) => {
-    await savePreferences(change);
-    renderSettings();
-  };
+  const save = saveSetting;
   return [
-    row(
-      t("general.language"),
-      segmented(
-        [
-          ["en", "English"],
-          ["fa", "فارسی"],
-        ],
-        preferences.language,
-        (language) => save({ language }),
+    group(
+      "group.language",
+      row(
+        t("general.language"),
+        segmented(
+          [
+            ["en", "English"],
+            ["fa", "فارسی"],
+          ],
+          preferences.language,
+          (language) => save({ language }),
+        ),
       ),
     ),
-    row(
-      t("general.minimize"),
-      switchControl("", preferences.minimize_on_launch, (on) => save({ minimize_on_launch: on })),
-      t("general.minimizeHint"),
-    ),
-    row(
-      t("general.borderless"),
-      named(
-        switchControl("", preferences.auto_borderless, (on) => save({ auto_borderless: on })),
-        t("general.borderless"),
+    group(
+      "group.startup",
+      toggleRow(
+        "general.autostart",
+        state.snapshot.autostart,
+        async (on) => {
+          await call("set_autostart", { on }).catch(() => {});
+          await reload();
+        },
+        "general.autostartHint",
       ),
-      t("general.borderlessHint"),
+      state.snapshot.autostart
+        ? toggleRow("general.startMinimized", preferences.start_minimized, (on) => save({ start_minimized: on }))
+        : null,
+      toggleRow("about.autoCheck", preferences.check_updates, (on) => save({ check_updates: on }), "about.autoCheckHint"),
     ),
-    row(
-      t("general.autoRtss"),
-      named(
-        switchControl("", preferences.auto_rtss, (on) => save({ auto_rtss: on })),
-        t("general.autoRtss"),
+    group(
+      "group.playing",
+      toggleRow("general.minimize", preferences.minimize_on_launch, (on) => save({ minimize_on_launch: on }), "general.minimizeHint"),
+      preferences.minimize_on_launch
+        ? toggleRow("general.restore", preferences.restore_after_game, (on) => save({ restore_after_game: on }), "general.restoreHint")
+        : null,
+    ),
+    group(
+      "group.library",
+      row(
+        t("library.sort"),
+        select(
+          LIBRARY_SORTS.map((value) => [value, t(`sort.${value}`)]),
+          preferences.library_sort,
+          (library_sort) => save({ library_sort }),
+        ),
+        t("general.sortHint"),
       ),
-      t("general.autoRtssHint"),
     ),
-    row(
-      t("general.hotkey"),
-      select(
-        Object.entries(HOTKEYS).map(([value, label]) => [value, label ?? t("hotkey.off")]),
-        preferences.hotkey,
-        (hotkey) => save({ hotkey }),
+  ];
+}
+
+function ingameSection() {
+  const preferences = state.snapshot.preferences;
+  const save = saveSetting;
+  return [
+    group(
+      "group.overlay",
+      row(
+        t("general.hotkey"),
+        select(
+          Object.entries(HOTKEYS).map(([value, label]) => [value, label ?? t("hotkey.off")]),
+          preferences.hotkey,
+          (hotkey) => save({ hotkey }),
+        ),
+        t("general.hotkeyHint"),
       ),
-      t("general.hotkeyHint"),
-    ),
-    row(
-      t("general.renderer"),
-      segmented(
-        ["auto", "window", "rtss"].map((value) => [value, t(`renderer.${value}`)]),
-        preferences.renderer,
-        (renderer) => save({ renderer }),
+      row(
+        t("general.renderer"),
+        segmented(
+          ["auto", "window", "rtss"].map((value) => [value, t(`renderer.${value}`)]),
+          preferences.renderer,
+          (renderer) => save({ renderer }),
+        ),
+        t(state.snapshot.stats.rtss ? "general.rtssFound" : "general.rtssMissing"),
       ),
-      t(state.snapshot.stats.rtss ? "general.rtssFound" : "general.rtssMissing"),
+      row(
+        t("general.refresh"),
+        select(
+          [250, 500, 1000, 2000].map((ms) => [String(ms), t("refresh.ms", { value: ms / 1000 })]),
+          String(preferences.refresh_ms),
+          (ms) => save({ refresh_ms: Number(ms) }),
+        ),
+      ),
     ),
-    row(
-      t("general.fps"),
-      state.snapshot.stats.fps_allowed
-        ? h("span", { className: "hint" }, t("general.fpsReady"))
-        : h("button", { type: "button", onclick: allowFps }, t("fps.allow")),
-      t("general.fpsHint"),
-    ),
-    row(
-      t("general.refresh"),
-      select(
-        [250, 500, 1000, 2000].map((ms) => [String(ms), t("refresh.ms", { value: ms / 1000 })]),
-        String(preferences.refresh_ms),
-        (ms) => save({ refresh_ms: Number(ms) }),
+    group(
+      "group.display",
+      toggleRow("general.borderless", preferences.auto_borderless, (on) => save({ auto_borderless: on }), "general.borderlessHint"),
+      toggleRow("general.autoRtss", preferences.auto_rtss, (on) => save({ auto_rtss: on }), "general.autoRtssHint"),
+      row(
+        t("general.fps"),
+        state.snapshot.stats.fps_allowed
+          ? h("span", { className: "ok" }, t("general.fpsReady"))
+          : h("button", { type: "button", onclick: allowFps }, t("fps.allow")),
+        t("general.fpsHint"),
       ),
     ),
   ];
@@ -761,98 +844,94 @@ function appearanceSection() {
   ];
 
   return [
-    h("h4", {}, t("appearance.theme")),
-    h(
-      "div",
-      { className: "themes" },
-      Object.entries(THEMES).map(([name, colors]) =>
-        themeCard(name, colors, preferences, () => save({ theme: name, accent: colors[3] })),
-      ),
-      themeCard("custom", custom, preferences, () => save({ theme: "custom" })),
-    ),
-    preferences.theme === "custom"
-      ? [colorRow("custom_background"), colorRow("custom_panel")]
-      : null,
-    row(
-      t("appearance.accent"),
-      swatches(ACCENTS, preferences.accent, (accent) => save({ accent })),
-    ),
-    row(
-      t("appearance.backdrop"),
-      segmented(
-        BACKDROPS.map((value) => [value, t(`backdrop.${value}`)]),
-        preferences.backdrop,
-        (backdrop) => save({ backdrop }),
-      ),
-    ),
-    row(
-      t("appearance.wallpaper"),
+    group(
+      "appearance.theme",
       h(
         "div",
-        { className: "buttons" },
-        h("button", { type: "button", onclick: () => wallpaper("pick_art") }, t("page.choose")),
-        preferences.wallpaper
-          ? h(
-              "button",
-              { type: "button", onclick: () => wallpaper("clear_art") },
-              t("appearance.noWallpaper"),
-            )
-          : null,
+        { className: "themes" },
+        Object.entries(THEMES).map(([name, colors]) =>
+          themeCard(name, colors, preferences, () => save({ theme: name, accent: colors[3] })),
+        ),
+        themeCard("custom", custom, preferences, () => save({ theme: "custom" })),
       ),
-      t("page.pictureHint"),
-    ),
-    preferences.wallpaper
-      ? row(
-          t("appearance.wallpaperDim"),
-          slider(
-            preferences.wallpaper_dim,
-            { min: 0, max: 95, step: 5, unit: "%" },
-            (wallpaper_dim) => live({ wallpaper_dim }),
-            (wallpaper_dim) => save({ wallpaper_dim }),
-          ),
-        )
-      : null,
-    row(
-      t("appearance.glass"),
-      switchControl("", preferences.glass, (glass) => save({ glass })),
-      t("appearance.glassHint"),
-    ),
-    row(
-      t("appearance.corners"),
-      segmented(
-        ["sharp", "soft", "round"].map((value) => [value, t(`corners.${value}`)]),
-        preferences.corners,
-        (corners) => save({ corners }),
+      preferences.theme === "custom"
+        ? [colorRow("custom_background"), colorRow("custom_panel")]
+        : null,
+      row(
+        t("appearance.accent"),
+        swatches(ACCENTS, preferences.accent, (accent) => save({ accent })),
       ),
     ),
-    row(
-      t("appearance.zoom"),
-      select(
-        [90, 100, 110, 125].map((value) => [String(value), `${value}%`]),
-        String(preferences.zoom),
-        (zoom) => save({ zoom: Number(zoom) }),
+    group(
+      "group.background",
+      row(
+        t("appearance.backdrop"),
+        segmented(
+          BACKDROPS.map((value) => [value, t(`backdrop.${value}`)]),
+          preferences.backdrop,
+          (backdrop) => save({ backdrop }),
+        ),
       ),
-    ),
-    row(
-      t("appearance.cards"),
-      segmented(
-        [
-          ["compact", t("appearance.compact")],
-          ["large", t("appearance.large")],
-        ],
-        preferences.card_size,
-        (card_size) => save({ card_size }),
+      row(
+        t("appearance.wallpaper"),
+        h(
+          "div",
+          { className: "buttons" },
+          h("button", { type: "button", onclick: () => wallpaper("pick_art") }, t("page.choose")),
+          preferences.wallpaper
+            ? h(
+                "button",
+                { type: "button", onclick: () => wallpaper("clear_art") },
+                t("appearance.noWallpaper"),
+              )
+            : null,
+        ),
+        t("page.pictureHint"),
       ),
+      preferences.wallpaper
+        ? row(
+            t("appearance.wallpaperDim"),
+            slider(
+              preferences.wallpaper_dim,
+              { min: 0, max: 95, step: 5, unit: "%" },
+              (wallpaper_dim) => live({ wallpaper_dim }),
+              (wallpaper_dim) => save({ wallpaper_dim }),
+            ),
+          )
+        : null,
+      toggleRow("appearance.glass", preferences.glass, (glass) => save({ glass }), "appearance.glassHint"),
     ),
-    row(
-      t("appearance.motion"),
-      switchControl("", preferences.reduce_motion, (on) => save({ reduce_motion: on })),
-      t("appearance.motionHint"),
-    ),
-    row(
-      t("appearance.dashboard"),
-      switchControl("", preferences.show_dashboard, (on) => save({ show_dashboard: on })),
-      t("appearance.dashboardHint"),
+    group(
+      "group.layout",
+      row(
+        t("appearance.corners"),
+        segmented(
+          ["sharp", "soft", "round"].map((value) => [value, t(`corners.${value}`)]),
+          preferences.corners,
+          (corners) => save({ corners }),
+        ),
+      ),
+      row(
+        t("appearance.zoom"),
+        select(
+          [90, 100, 110, 125].map((value) => [String(value), `${value}%`]),
+          String(preferences.zoom),
+          (zoom) => save({ zoom: Number(zoom) }),
+        ),
+      ),
+      row(
+        t("appearance.cards"),
+        segmented(
+          [
+            ["compact", t("appearance.compact")],
+            ["large", t("appearance.large")],
+          ],
+          preferences.card_size,
+          (card_size) => save({ card_size }),
+        ),
+      ),
+      toggleRow("appearance.motion", preferences.reduce_motion, (on) => save({ reduce_motion: on }), "appearance.motionHint"),
+      toggleRow("appearance.dashboard", preferences.show_dashboard, (on) => save({ show_dashboard: on }), "appearance.dashboardHint"),
     ),
   ];
 }
@@ -1569,6 +1648,16 @@ function renderGame() {
             ),
           ]
         : [h("p", { className: "hint" }, t("game.locate")), locationButtons(game)],
+      h(
+        "button",
+        {
+          type: "button",
+          className: "pin-toggle",
+          "aria-pressed": String(game.favorite),
+          onclick: () => setFavorite(game.id, !gameById(game.id).favorite),
+        },
+        `${game.favorite ? "★" : "☆"} ${t("menu.pin")}`,
+      ),
       h("p", { className: "playedfor" }),
       game.note ? h("p", { className: "note" }, t(`note.${game.note}`)) : null,
     ),
@@ -1660,22 +1749,67 @@ function gamesSection() {
   ];
 }
 
+function backupSection() {
+  const file = (command, done) => async () => {
+    if (!(await call(command).catch(() => false))) return;
+    toast(t(done));
+    await reload();
+  };
+  // Resetting cannot be undone, so it takes a second click.
+  const reset = h("button", { type: "button", className: "danger" }, t("backup.reset"));
+  reset.addEventListener("click", async () => {
+    if (!reset.classList.contains("armed")) {
+      reset.classList.add("armed");
+      reset.textContent = t("menu.confirm");
+      return;
+    }
+    await call("reset_preferences");
+    toast(t("backup.wasReset"));
+    await reload();
+  });
+  return [
+    group(
+      "group.backup",
+      row(
+        t("backup.export"),
+        h("button", { type: "button", onclick: file("export_settings", "backup.exported") }, t("backup.exportButton")),
+        t("backup.exportHint"),
+      ),
+      row(
+        t("backup.import"),
+        h("button", { type: "button", onclick: file("import_settings", "backup.imported") }, t("backup.importButton")),
+        t("backup.importHint"),
+      ),
+    ),
+    group("group.reset", row(t("backup.resetTitle"), reset, t("backup.resetHint"))),
+  ];
+}
+
 function aboutSection() {
   return [
-    h("h4", {}, "TABESH"),
-    h("p", {}, t("about.version", { version: state.snapshot.version })),
-    h("p", { className: "hint" }, t("about.text")),
-    row(
-      t("about.autoCheck"),
-      switchControl("", state.snapshot.preferences.check_updates, (check_updates) =>
-        savePreferences({ check_updates }),
-      ),
-      t("about.autoCheckHint"),
-    ),
     h(
       "div",
-      { className: "buttons" },
-      h("button", { type: "button", onclick: () => checkForUpdate(true) }, t("update.check")),
+      { className: "identity" },
+      h("img", { src: "assets/logo.png", alt: "" }),
+      h(
+        "div",
+        {},
+        h("b", {}, "TABESH"),
+        h("p", {}, t("about.version", { version: state.snapshot.version })),
+      ),
+      h("button", { type: "button", className: "primary", onclick: () => checkForUpdate(true) }, t("update.check")),
+    ),
+    h("p", { className: "hint" }, t("about.text")),
+    group(
+      "group.keys",
+      [
+        ["F11", "keys.fullscreen"],
+        ["Esc", "keys.back"],
+        ["Alt + W", "keys.cheats"],
+        [HOTKEYS[state.snapshot.preferences.hotkey], "keys.overlay"],
+      ]
+        .filter(([key]) => key)
+        .map(([key, what]) => row(t(what), h("kbd", { dir: "ltr" }, key))),
     ),
   ];
 }
@@ -1767,16 +1901,39 @@ window.__TAURI__.event.listen("update-progress", ({ payload }) => {
   if (bar) bar.value = payload;
 });
 
+let drawnSection;
+
+function settingsIcon(path) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(namespace, "path");
+  line.setAttribute("d", path);
+  svg.append(line);
+  return svg;
+}
+
 function renderSettings() {
   if (state.page !== "settings" || !state.snapshot) return;
   const sections = {
     general: generalSection,
+    ingame: ingameSection,
     appearance: appearanceSection,
     games: gamesSection,
+    backup: backupSection,
     about: aboutSection,
   };
-  document.querySelector("#settings aside").replaceChildren(
-    ...SECTIONS.map((section) =>
+  const aside = document.querySelector("#settings aside");
+  const panel = document.querySelector("#settings .panel");
+  // A redraw after a change keeps the place; another section starts at the top.
+  const same = drawnSection === state.section;
+  drawnSection = state.section;
+  const scroll = same ? panel.scrollTop : 0;
+  const controls = () => [...document.querySelectorAll("#settings :is(button, input, select)")];
+  const focused = same ? controls().indexOf(document.activeElement) : -1;
+  aside.replaceChildren(
+    ...Object.entries(SECTIONS).map(([section, icon]) =>
       h(
         "button",
         {
@@ -1784,16 +1941,24 @@ function renderSettings() {
           "aria-pressed": String(section === state.section),
           onclick: () => openSettings(section),
         },
-        t(`settings.${section}`),
+        settingsIcon(icon),
+        h("span", {}, t(`settings.${section}`)),
       ),
     ),
   );
-  const panel = document.querySelector("#settings .panel");
-  const scroll = panel.scrollTop;
   // Unlike h(), replaceChildren would print a null or an array as text.
   const content = sections[state.section]().flat().filter(Boolean);
-  panel.replaceChildren(h("h2", {}, t(`settings.${state.section}`)), ...content);
+  panel.replaceChildren(
+    h(
+      "header",
+      { className: "section-head" },
+      h("h2", {}, t(`settings.${state.section}`)),
+      h("p", {}, t(`settings.about.${state.section}`)),
+    ),
+    ...content,
+  );
   panel.scrollTop = scroll;
+  if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
 }
 
 function showPage(page) {
@@ -1918,6 +2083,8 @@ const divider = () => h("hr", {});
 async function choose(change) {
   await savePreferences(change);
   renderSettings();
+  renderGame();
+  renderControl();
 }
 
 function gameMenu(id) {
@@ -1948,6 +2115,7 @@ function gameMenu(id) {
       : item(t("game.folder"), () => locate(gameById(id), true)),
     installed ? null : item(t("game.file"), () => locate(gameById(id), false)),
     onPage ? null : item(t("menu.open"), () => openGame(id)),
+    item(t("menu.pin"), () => setFavorite(id, !gameById(id).favorite), { checked: game.favorite }),
     item(t("overlay.enabled"), () => saveOverlay(id, { enabled: !gameById(id).overlay.enabled }), {
       checked: game.overlay.enabled,
     }),
@@ -2015,7 +2183,7 @@ function appMenu() {
 
 window.addEventListener("contextmenu", (event) => {
   // Text fields keep the system's copy and paste menu.
-  if (event.target.closest("input[type=text]")) return;
+  if (event.target.closest("input[type=text], input[type=number]")) return;
   event.preventDefault();
   if (!state.snapshot || updateDialog.open || menu.contains(event.target)) return;
   const id =
@@ -2087,6 +2255,10 @@ window.addEventListener("keydown", async (event) => {
 window.addEventListener("resize", async () => {
   drawPreview();
   await showMaximized();
+});
+
+document.getElementById("sort").addEventListener("change", (event) => {
+  savePreferences({ library_sort: event.target.value });
 });
 
 showPage("library");
