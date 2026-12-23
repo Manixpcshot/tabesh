@@ -201,7 +201,7 @@ fn download(app: &AppHandle, asset: &Asset) -> Result<Vec<u8>, String> {
     })
 }
 
-fn sha256(data: &[u8]) -> Option<[u8; 32]> {
+pub fn sha256(data: &[u8]) -> Option<[u8; 32]> {
     let mut hash = [0; 32];
     // SAFETY: both buffers are valid for the lengths given; no key is used.
     let status = unsafe {
