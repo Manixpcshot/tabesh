@@ -1,6 +1,5 @@
-//! GTA V and Red Dead Redemption 2 have cheats of their own for story mode.
-//! Tabesh only types them: nothing is loaded into the game, and the codes do
-//! nothing online.
+//! Cheats that games have of their own, for single player. Tabesh only types
+//! them: nothing is loaded into the game, and the codes do nothing online.
 
 /// One of a game's codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,15 +7,29 @@ pub struct Code {
     pub id: &'static str,
     pub text: &'static str,
     pub group: &'static str,
+    /// The shared name of what it does; empty for codes named one by one.
+    pub label: &'static str,
     /// RDR2 accepts some only after the player has bought a certain newspaper.
     pub newspaper: bool,
 }
 
+/// How a code gets into the game: the keys (scan codes, held together) that
+/// open its console or chat, whether Enter sends the code, and the keys that
+/// close what would otherwise stay open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub open: &'static [u16],
+    pub enter: bool,
+    pub close: &'static [u16],
+    /// Case does not matter, so Shift is left alone.
+    pub lowercase: bool,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Typed {
-    /// Whether the game has a console that a key opens (GTA V). Otherwise the
-    /// player opens the game's text box first (RDR2).
-    pub console: bool,
+    /// Names the explanation shown with the codes.
+    pub how: &'static str,
+    pub entry: Entry,
     pub codes: &'static [Code],
 }
 
@@ -26,11 +39,35 @@ impl Typed {
     }
 }
 
+const fn entry(open: &'static [u16], enter: bool, close: &'static [u16]) -> Entry {
+    Entry {
+        open,
+        enter,
+        close,
+        lowercase: true,
+    }
+}
+
+/// The console key, below Escape.
+const CONSOLE: &[u16] = &[0x29];
+pub const ENTER_KEY: u16 = 0x1C;
+const ESCAPE: &[u16] = &[0x01];
+const F5: &[u16] = &[0x3F];
+const SLASH: &[u16] = &[0x35];
+/// Ctrl, Shift and C.
+const SIMS: &[u16] = &[0x1D, 0x2A, 0x2E];
+
+/// A console that stays open until its key is pressed again.
+const STAYS: Entry = entry(CONSOLE, true, CONSOLE);
+/// Letters pressed during play, with nothing to open or send.
+const PLAIN: Entry = entry(&[], false, &[]);
+
 const fn code(group: &'static str, id: &'static str, text: &'static str) -> Code {
     Code {
         id,
         text,
         group,
+        label: "",
         newspaper: false,
     }
 }
@@ -40,12 +77,25 @@ const fn printed(group: &'static str, id: &'static str, text: &'static str) -> C
         id,
         text,
         group,
+        label: "",
         newspaper: true,
     }
 }
 
+/// A code named by what it does.
+const fn named(group: &'static str, label: &'static str, text: &'static str) -> Code {
+    Code {
+        id: label,
+        text,
+        group,
+        label,
+        newspaper: false,
+    }
+}
+
 pub static GTA_V: Typed = Typed {
-    console: true,
+    how: "gta-v",
+    entry: entry(CONSOLE, true, &[]),
     codes: &[
         code("player", "painkiller", "PAINKILLER"),
         code("player", "turtle", "TURTLE"),
@@ -86,7 +136,14 @@ pub static GTA_V: Typed = Typed {
 };
 
 pub static RDR2: Typed = Typed {
-    console: false,
+    how: "rdr2",
+    // The player opens the box first.
+    entry: Entry {
+        open: &[],
+        enter: true,
+        close: &[],
+        lowercase: false,
+    },
     codes: &[
         code("player", "flourish", "You flourish before you die"),
         code("player", "bounty", "Seek all the bounty of this place"),
@@ -128,9 +185,287 @@ pub static RDR2: Typed = Typed {
     ],
 };
 
-/// The console key, below Escape.
-pub const CONSOLE_KEY: u16 = 0x29;
-pub const ENTER_KEY: u16 = 0x1C;
+static HALF_LIFE: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("setup", "enable", "sv_cheats 1"),
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("combat", "all_weapons", "impulse 101"),
+    ],
+};
+
+static PORTAL: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("setup", "enable", "sv_cheats 1"),
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("world", "portal_gun", "upgrade_portalgun"),
+    ],
+};
+
+static LEFT_4_DEAD: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("setup", "enable", "sv_cheats 1"),
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "health", "give health"),
+        named("combat", "ammo", "sv_infinite_ammo 1"),
+        named("combat", "kill_all", "kill all"),
+    ],
+};
+
+static SKYRIM: Typed = Typed {
+    how: "bethesda",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "tgm"),
+        named("player", "noclip", "tcl"),
+        named("player", "speed", "player.setav speedmult 200"),
+        named("money", "money", "player.additem f 1000"),
+        named("money", "carry", "player.modav carryweight 1000"),
+        named("combat", "freeze_ai", "tai"),
+        named("player", "spells", "psb"),
+        named("combat", "kill_all", "killall"),
+        named("world", "all_map", "tmm 1"),
+    ],
+};
+
+static FALLOUT: Typed = Typed {
+    how: "bethesda",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "tgm"),
+        named("player", "noclip", "tcl"),
+        named("player", "speed", "player.setav speedmult 200"),
+        named("money", "money", "player.additem f 1000"),
+        named("combat", "freeze_ai", "tai"),
+        named("combat", "kill_all", "killall"),
+        named("world", "all_map", "tmm 1"),
+    ],
+};
+
+static STARFIELD: Typed = Typed {
+    how: "bethesda",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "tgm"),
+        named("player", "noclip", "tcl"),
+        named("money", "money", "player.additem f 10000"),
+        named("combat", "freeze_ai", "tai"),
+        named("combat", "kill_all", "killall"),
+    ],
+};
+
+static QUAKE: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("combat", "all_weapons", "impulse 9"),
+    ],
+};
+
+static QUAKE_2: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+static DOOM: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "god", "iddqd"),
+        named("player", "noclip", "idclip"),
+        named("combat", "all_weapons", "idkfa"),
+        named("combat", "ammo", "idfa"),
+        named("world", "all_map", "iddt"),
+    ],
+};
+
+static GTA_3: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "health", "GESUNDHEIT"),
+        named("player", "armor", "TORTOISE"),
+        named("combat", "all_weapons", "GUNSGUNSGUNS"),
+        named("money", "money", "IFIWEREARICHMAN"),
+        named("wanted", "no_wanted", "NOPOLICEPLEASE"),
+        named("wanted", "wanted_up", "MOREPOLICEPLEASE"),
+        named("vehicles", "tank", "GIVEUSATANK"),
+    ],
+};
+
+static VICE_CITY: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "health", "ASPIRINE"),
+        named("player", "armor", "PRECIOUSPROTECTION"),
+        named("combat", "weapons_1", "THUGSTOOLS"),
+        named("combat", "weapons_2", "PROFESSIONALTOOLS"),
+        named("combat", "weapons_3", "NUTTERTOOLS"),
+        named("wanted", "no_wanted", "LEAVEMEALONE"),
+        named("wanted", "wanted_up", "YOUWONTTAKEMEALIVE"),
+        named("vehicles", "tank", "PANZER"),
+    ],
+};
+
+static SAN_ANDREAS: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "health_money", "HESOYAM"),
+        named("player", "god", "BAGUVIX"),
+        named("combat", "weapons_1", "LXGIWYL"),
+        named("combat", "weapons_2", "KJKSZPJ"),
+        named("combat", "weapons_3", "UZUMYMW"),
+        named("combat", "ammo", "FULLCLIP"),
+        named("wanted", "no_wanted", "AEZAKMI"),
+        named("wanted", "wanted_down", "ASNAEB"),
+        named("vehicles", "jetpack", "ROCKETMAN"),
+        named("vehicles", "tank", "AIWPRTON"),
+        named("vehicles", "jet", "JUMPJET"),
+    ],
+};
+
+static VALHEIM: Typed = Typed {
+    how: "valheim",
+    entry: entry(F5, true, F5),
+    codes: &[
+        named("setup", "enable", "devcommands"),
+        named("player", "god", "god"),
+        named("player", "ghost", "ghost"),
+        named("player", "health", "heal"),
+        named("combat", "kill_all", "killall"),
+        named("world", "all_map", "exploremap"),
+        named("world", "day", "tod 0.5"),
+    ],
+};
+
+static SIMS_4: Typed = Typed {
+    how: "sims",
+    entry: entry(SIMS, true, ESCAPE),
+    codes: &[
+        named("setup", "enable", "testingcheats true"),
+        named("money", "money", "motherlode"),
+        named("money", "money_small", "kaching"),
+        named("money", "free_build", "freerealestate on"),
+        named("world", "build_anything", "bb.moveobjects on"),
+    ],
+};
+
+static AGE_OF_EMPIRES_2: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "food", "cheese steak jimmy's"),
+        named("money", "wood", "lumberjack"),
+        named("money", "gold", "robin hood"),
+        named("money", "stone", "rock on"),
+        named("world", "all_map", "marco"),
+        named("world", "no_fog", "polo"),
+        named("world", "instant_build", "aegis"),
+        named("combat", "car", "how do you turn this on"),
+        named("combat", "win", "i r winner"),
+    ],
+};
+
+pub static MINECRAFT_JAVA: Typed = Typed {
+    how: "minecraft",
+    entry: entry(SLASH, true, &[]),
+    codes: &[
+        named("player", "creative", "gamemode creative"),
+        named("player", "survival", "gamemode survival"),
+        named("player", "night_vision", "effect give @s night_vision 3600"),
+        named("money", "diamonds", "give @s diamond 64"),
+        named("world", "day", "time set day"),
+        named("world", "night", "time set night"),
+        named("world", "clear_sky", "weather clear"),
+    ],
+};
+
+/// The games found in stores that have codes, by their titles as [`plain`]
+/// leaves them.
+static BY_TITLE: &[(&[&str], &Typed)] = &[
+    (
+        &["halflife", "halflife2", "halflife2episodeone", "halflife2episodetwo", "blackmesa"],
+        &HALF_LIFE,
+    ),
+    (&["portal", "portal2"], &PORTAL),
+    (&["left4dead", "left4dead2"], &LEFT_4_DEAD),
+    (
+        &["theelderscrollsvskyrim", "theelderscrollsvskyrimspecialedition"],
+        &SKYRIM,
+    ),
+    (
+        &[
+            "fallout3",
+            "fallout3gameoftheyearedition",
+            "falloutnewvegas",
+            "fallout4",
+            "theelderscrollsivoblivion",
+            "theelderscrollsivobliviongameoftheyearedition",
+            "theelderscrollsivobliviongameoftheyeareditiondeluxe",
+        ],
+        &FALLOUT,
+    ),
+    (&["starfield"], &STARFIELD),
+    (&["quake"], &QUAKE),
+    (&["quakeii", "quake2"], &QUAKE_2),
+    (
+        &["doom1993", "doomii", "theultimatedoom", "ultimatedoom", "doomdoomii", "doomiihellonearth"],
+        &DOOM,
+    ),
+    (
+        &["grandtheftautoiii", "grandtheftauto3", "grandtheftautoiiithedefinitiveedition"],
+        &GTA_3,
+    ),
+    (
+        &["grandtheftautovicecity", "grandtheftautovicecitythedefinitiveedition"],
+        &VICE_CITY,
+    ),
+    (
+        &["grandtheftautosanandreas", "grandtheftautosanandreasthedefinitiveedition"],
+        &SAN_ANDREAS,
+    ),
+    (&["valheim"], &VALHEIM),
+    (&["thesims4"], &SIMS_4),
+    (&["ageofempiresiidefinitiveedition"], &AGE_OF_EMPIRES_2),
+];
+
+/// Letters and digits only, in lower case: stores differ in the rest.
+fn plain(title: &str) -> String {
+    title
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// The codes of a game known only by its title.
+pub fn for_title(title: &str) -> Option<&'static Typed> {
+    let title = plain(title);
+    BY_TITLE
+        .iter()
+        .find(|(names, _)| names.contains(&title.as_str()))
+        .map(|&(_, typed)| typed)
+}
 
 /// The keys that type `text` on a US keyboard: scan code, and whether Shift is
 /// held. `None` for a character no code uses.
@@ -151,6 +486,10 @@ pub fn keystrokes(text: &str) -> Option<Vec<(u16, bool)>> {
             }
             match c {
                 ' ' => Some((0x39, false)),
+                '-' => Some((0x0C, false)),
+                '_' => Some((0x0C, true)),
+                '\'' => Some((0x28, false)),
+                '@' => Some((0x03, true)),
                 '!' => Some((0x02, true)),
                 '?' => Some((0x35, true)),
                 _ => None,
@@ -165,7 +504,8 @@ mod tests {
 
     #[test]
     fn every_code_can_be_typed_and_has_its_own_id() {
-        for typed in [&GTA_V, &RDR2] {
+        let found = BY_TITLE.iter().map(|&(_, typed)| typed);
+        for typed in found.chain([&GTA_V, &RDR2, &MINECRAFT_JAVA]) {
             for code in typed.codes {
                 assert!(keystrokes(code.text).is_some(), "{}", code.text);
                 assert_eq!(typed.code(code.id), Some(code), "{}", code.id);
@@ -180,9 +520,18 @@ mod tests {
     }
 
     #[test]
+    fn knows_games_by_their_titles() {
+        assert_eq!(for_title("The Elder Scrolls V: Skyrim Special Edition"), Some(&SKYRIM));
+        assert_eq!(for_title("Grand Theft Auto: San Andreas \u{2013} The Definitive Edition"), Some(&SAN_ANDREAS));
+        assert_eq!(for_title("Portal\u{2122} 2"), Some(&PORTAL));
+        assert_eq!(for_title("Portal Knights"), None);
+        assert_eq!(for_title("DOOM"), None);
+    }
+
+    #[test]
     fn types_like_a_us_keyboard() {
         assert_eq!(
-            keystrokes("Qa1! ?.,"),
+            keystrokes("Qa1! ?.,_"),
             Some(vec![
                 (0x10, true),
                 (0x1E, false),
@@ -192,6 +541,7 @@ mod tests {
                 (0x35, true),
                 (0x34, false),
                 (0x33, false),
+                (0x0C, true),
             ])
         );
         assert_eq!(keystrokes("é"), None);

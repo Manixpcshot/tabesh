@@ -53,6 +53,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     cheat codes, all of RDR2's 37. Nothing is added to the game. In RDR2 open the cheat code box
     first; codes such as infinite ammo also need their newspaper (the app says which).
 
+  - **Games found in your library** that have codes of their own (typed, never loaded):
+    Half-Life, Portal, Left 4 Dead, Skyrim, Oblivion, Fallout 3 / New Vegas / 4, Starfield,
+    Quake, classic DOOM, the GTA III trilogy, Valheim, The Sims 4, Age of Empires II DE.
+    Minecraft: Java Edition has chat commands. Single player only.
   Switching a game's cheats off removes everything Tabesh added.
 - **Controllers**: a live drawing of a DualSense, DualShock 4, Xbox or generic controller to
   test every button and stick, with a genuine-or-copy check for Sony controllers on USB (a

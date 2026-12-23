@@ -2,6 +2,7 @@
 //! records, or added by the user.
 
 use super::Game;
+use crate::cheats::{codes, CheatKind};
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
@@ -135,6 +136,12 @@ impl Game for Entry {
     /// Unknown, so nothing is ever loaded into it.
     fn anti_cheat(&self) -> bool {
         true
+    }
+
+    /// Codes are typed, never loaded, so they suit a game Tabesh knows only by
+    /// its title.
+    fn cheats(&self) -> Option<CheatKind> {
+        codes::for_title(self.title).map(CheatKind::Typed)
     }
 
     fn listed(&self) -> bool {

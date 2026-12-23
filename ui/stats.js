@@ -19,6 +19,11 @@ const stats = {
   tried: {},
 };
 
+addEventListener("pointerdown", () => (stats.pressed = true), true);
+for (const type of ["pointerup", "pointercancel", "blur"]) {
+  addEventListener(type, () => (stats.pressed = false), true);
+}
+
 async function loadStats() {
   clearTimeout(stats.timer);
   if (state.page !== "stats") return;
@@ -33,7 +38,8 @@ async function loadStats() {
   stats.rounds += 1;
   if (state.page !== "stats") return;
   remember();
-  renderStats();
+  // A redraw between press and release would swallow the click.
+  if (!stats.pressed) renderStats();
   stats.timer = setTimeout(loadStats, 2000);
   startByItself();
 }
@@ -525,6 +531,16 @@ function fanControls() {
     await call("fan_set", { id, percent: value ? Number(value) : null }).catch(() => {});
     await loadStats();
   };
+  /** What the fan is doing now, which shows that a choice took. */
+  const now = (control) => {
+    const sensors = stats.sensors.hardware.flatMap((hardware) => (hardware.name === control.device ? hardware.sensors : []));
+    const of = (kind) => sensors.find((s) => s.kind === kind && s.name === control.name);
+    const duty = of("Control");
+    const speed = of("Fan");
+    return [duty && `${Math.round(duty.value)}%`, speed && `${Math.round(speed.value)} RPM`].filter(Boolean).join(" · ");
+  };
+  // Buttons, not a list: the page is redrawn every two seconds, which would
+  // shut an open list before anything could be picked.
   return h(
     "section",
     { className: "group" },
@@ -536,14 +552,17 @@ function fanControls() {
       controls.map((control) => {
         const pump = /pump/i.test(control.name);
         const speeds = [30, 40, 50, 60, 70, 80, 90, 100].filter((v) => !pump || v >= 60);
-        const choice = select(
+        const choice = segmented(
           [["", t("fans.auto")], ...speeds.map((v) => [String(v), `${v}%`])],
           control.wanted ? String(control.wanted) : "",
           (value) => set(control.id, value),
         );
         choice.setAttribute("aria-label", `${control.name} – ${control.device}`);
         const held = control.state === "hot" || control.state === "blind";
-        return row(`${control.name} · ${control.device}`, choice, held ? t(`fans.${control.state}`) : null);
+        const note = [now(control), held ? t(`fans.${control.state}`) : null].filter(Boolean).join(" — ");
+        const line = row(`${control.name} · ${control.device}`, choice, note || null);
+        line.classList.add("fan");
+        return line;
       }),
     ),
   );

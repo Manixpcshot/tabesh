@@ -89,6 +89,7 @@ pub struct CodeView {
     id: &'static str,
     code: &'static str,
     group: &'static str,
+    label: &'static str,
     newspaper: bool,
 }
 
@@ -99,7 +100,8 @@ pub struct View {
     /// The game's own codes, for `typed`.
     codes: Vec<CodeView>,
     /// Whether Tabesh can open the game's console itself.
-    console: bool,
+    /// Which explanation goes with typed codes.
+    how: &'static str,
     /// `installed`, `off`, `taken` (another mod's override) or `no_game`.
     install: &'static str,
     running: bool,
@@ -216,6 +218,7 @@ fn codes(typed: &Typed) -> Vec<CodeView> {
         id: code.id,
         code: code.text,
         group: code.group,
+        label: code.label,
         newspaper: code.newspaper,
     };
     typed.codes.iter().map(view).collect()
@@ -228,7 +231,7 @@ pub fn cheats_view(id: String, shared: State<'_, Arc<Shared>>) -> Result<View, S
     let mut view = View {
         kind: kind.name(),
         codes: Vec::new(),
-        console: false,
+        how: "",
         install: "no_game",
         running,
         connected: false,
@@ -243,7 +246,7 @@ pub fn cheats_view(id: String, shared: State<'_, Arc<Shared>>) -> Result<View, S
             "off"
         };
         view.codes = codes(typed);
-        view.console = typed.console;
+        view.how = typed.how;
         view.connected = running;
         view.in_run = running;
         return Ok(view);
@@ -420,7 +423,7 @@ pub async fn cheats_type(
     menu::hide(&app, true);
     let window = window as usize;
     tauri::async_runtime::spawn_blocking(move || {
-        typing::enter(window, &pids, code.text, typed.console)
+        typing::enter(window, &pids, code.text, typed.entry)
     })
     .await
     .map_err(|_| "cheats_focus".to_string())?
