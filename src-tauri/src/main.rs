@@ -6,7 +6,9 @@ compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable p
 
 mod backup;
 mod cheats;
+mod clean;
 mod commands;
+mod disks;
 mod fps;
 mod helper;
 mod http;
@@ -30,6 +32,15 @@ use tauri::Manager;
 fn main() {
     // The elevated frame timing helper, not the launcher.
     let args: Vec<String> = std::env::args().collect();
+    // The elevated reader of drive health, not the launcher either.
+    if let [_, flag, launcher] = args.as_slice() {
+        if flag == "--disks" {
+            if let Ok(launcher) = launcher.parse() {
+                disks::run(launcher);
+            }
+            return;
+        }
+    }
     if let [_, flag, launcher, user] = args.as_slice() {
         if flag == "--frames" {
             if let Ok(launcher) = launcher.parse() {
@@ -128,6 +139,14 @@ fn main() {
             rgb::rgb_resize,
             rgb::rgb_zone,
             rgb::rgb_revive,
+            rgb::rgb_effect,
+            clean::ram_view,
+            clean::ram_clean,
+            clean::temp_scan,
+            clean::temp_clean,
+            disks::disks_view,
+            disks::disks_install,
+            disks::disks_read,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")

@@ -221,6 +221,17 @@ impl Prefs for RegistryPrefs {
     }
 }
 
+/// Bytes of physical memory in use, and installed.
+pub fn memory() -> Option<(u64, u64)> {
+    // SAFETY: MEMORYSTATUSEX is plain data and `dwLength` is set as required.
+    let mut status: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then(|| {
+        let total = status.ullTotalPhys;
+        (total - status.ullAvailPhys, total)
+    })
+}
+
 /// Instant readings. CPU load needs two samples (see [`CpuSampler`]) and the
 /// session time needs to know which game is on screen, so both are left empty.
 pub fn metrics() -> Metrics {
@@ -356,6 +367,12 @@ pub fn today() -> String {
     let mut now: SYSTEMTIME = unsafe { std::mem::zeroed() };
     unsafe { GetLocalTime(&mut now) };
     format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay)
+}
+
+/// The local time as `HH:MM`.
+pub fn clock() -> String {
+    let (hour, minute) = local_time();
+    format!("{hour:02}:{minute:02}")
 }
 
 fn local_time() -> (u8, u8) {

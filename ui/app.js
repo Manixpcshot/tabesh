@@ -1974,6 +1974,8 @@ function showPage(page) {
   renderPlaytime();
   renderControl();
   loadRgb();
+  renderTools();
+  loadTools();
 }
 
 function openSettings(section) {
@@ -2029,6 +2031,7 @@ async function reload() {
   renderSettings();
   renderGame();
   renderControl();
+  renderTools();
 }
 
 async function refresh() {

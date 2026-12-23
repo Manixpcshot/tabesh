@@ -119,6 +119,12 @@ impl Device {
             .flatten()
     }
 
+    /// The mode that shows one chosen colour on everything.
+    fn flat(&self) -> Option<usize> {
+        self.steady()
+            .or_else(|| self.modes.iter().position(|m| m.flags & MODE_COLOR != 0))
+    }
+
     /// The colour it shows now, or white if that is none.
     fn shown(&self) -> Color {
         self.modes
@@ -299,6 +305,33 @@ impl<S: Read + Write> Client<S> {
                 .map(|()| true),
             None => self.set_color(index, device, [255; 3]),
         }
+    }
+
+    /// Readies a device for frame after frame of new colours: `true` if each
+    /// light can have its own, `false` if the device takes one for all, and
+    /// `None` if it cannot show a chosen colour.
+    pub fn prepare(&mut self, index: u32, device: &Device) -> io::Result<Option<bool>> {
+        if device.steady().is_none() && self.light_by_light(index, device)? {
+            return Ok(Some(true));
+        }
+        Ok(device.flat().map(|_| false))
+    }
+
+    /// One frame, on a device readied by [`Self::prepare`].
+    pub fn draw(
+        &mut self,
+        index: u32,
+        device: &Device,
+        per_light: bool,
+        colors: &[Color],
+    ) -> io::Result<()> {
+        if per_light {
+            return self.update_leds(index, colors);
+        }
+        let (Some(at), Some(&color)) = (device.flat(), colors.first()) else {
+            return Ok(());
+        };
+        self.set_mode(index, device, at, Some(color), Some(100), None)
     }
 
     /// Switches to the mode in which each light takes its own colour, if any.
