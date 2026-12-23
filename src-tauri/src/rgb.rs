@@ -1,0 +1,268 @@
+//! The Control page: the lights of the PC's parts, through OpenRGB (GPL-2.0,
+//! <https://openrgb.org>) running as a server on this PC. Tabesh ships none of
+//! it: when the user asks, Windows' package manager installs it, together with
+//! the PawnIO driver it needs to reach memory and some motherboards.
+
+use crate::windows;
+use serde::Serialize;
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::PathBuf;
+use std::process::Command;
+use std::thread;
+use std::time::Duration;
+use tabesh_core::rgb::{kind_name, Client, Color, Device, Mode, PORT};
+
+#[derive(Serialize)]
+pub struct View {
+    /// `ready` (the server answers), `stopped` or `missing`.
+    state: &'static str,
+    devices: Vec<DeviceView>,
+}
+
+#[derive(Serialize)]
+struct DeviceView {
+    index: u32,
+    name: String,
+    vendor: String,
+    kind: &'static str,
+    color: String,
+    active: usize,
+    modes: Vec<ModeView>,
+    zones: Vec<ZoneView>,
+}
+
+#[derive(Serialize)]
+struct ModeView {
+    name: String,
+    takes_color: bool,
+    brightness: Option<u8>,
+    speed: Option<u8>,
+}
+
+#[derive(Serialize)]
+struct ZoneView {
+    name: String,
+    leds: u32,
+    min: u32,
+    max: u32,
+}
+
+fn view(index: u32, device: Device) -> DeviceView {
+    let mode_color = device
+        .modes
+        .get(device.active)
+        .filter(|mode| mode.color_mode == 2)
+        .and_then(|mode| mode.colors.first());
+    let [r, g, b] = mode_color
+        .or_else(|| device.colors.first())
+        .copied()
+        .unwrap_or_default();
+    let mode = |mode: &Mode| ModeView {
+        name: mode.name.clone(),
+        takes_color: mode.takes_color(),
+        brightness: mode.brightness_percent(),
+        speed: mode.speed_percent(),
+    };
+    DeviceView {
+        index,
+        kind: kind_name(device.kind),
+        color: format!("#{r:02x}{g:02x}{b:02x}"),
+        active: device.active,
+        modes: device.modes.iter().map(mode).collect(),
+        zones: device
+            .zones
+            .into_iter()
+            .map(|zone| ZoneView {
+                name: zone.name,
+                leds: zone.leds,
+                min: zone.min,
+                max: zone.max,
+            })
+            .collect(),
+        name: device.name,
+        vendor: device.vendor,
+    }
+}
+
+fn connect() -> io::Result<Client<TcpStream>> {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
+    let stream = TcpStream::connect_timeout(&address, Duration::from_millis(300))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    Client::new(stream)
+}
+
+fn executable() -> Option<PathBuf> {
+    let folder = std::env::var_os("ProgramFiles")?;
+    Some(PathBuf::from(folder).join(r"OpenRGB\OpenRGB.exe")).filter(|path| path.is_file())
+}
+
+fn look() -> View {
+    let devices = connect().and_then(|mut client| client.devices());
+    match devices {
+        Ok(devices) => View {
+            state: "ready",
+            devices: (0..).zip(devices).map(|(i, d)| view(i, d)).collect(),
+        },
+        Err(_) => View {
+            state: if executable().is_some() {
+                "stopped"
+            } else {
+                "missing"
+            },
+            devices: Vec::new(),
+        },
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "rgb_failed".to_string())?
+}
+
+#[tauri::command]
+pub async fn rgb_view() -> Result<View, String> {
+    blocking(|| Ok(look())).await
+}
+
+#[tauri::command]
+pub async fn rgb_install() -> Result<(), String> {
+    blocking(|| {
+        let done = Command::new("winget")
+            .args(["install", "--id", "OpenRGB.OpenRGB", "--exact", "--silent"])
+            .args(["--accept-package-agreements", "--accept-source-agreements"])
+            .status();
+        // winget also reports failure when the package is already there.
+        match (executable(), done) {
+            (Some(_), _) => Ok(()),
+            _ => Err("rgb_install".into()),
+        }
+    })
+    .await
+}
+
+/// Starts OpenRGB's server without its window. Windows asks first: reaching
+/// memory and motherboards needs administrator rights.
+#[tauri::command]
+pub async fn rgb_start() -> Result<(), String> {
+    blocking(|| {
+        if connect().is_ok() {
+            return Ok(());
+        }
+        let program = executable().ok_or("rgb_missing")?;
+        windows::launch_elevated(&program, "--server --server-host 127.0.0.1 --noautoconnect")
+            .map_err(|code| format!("launch_failed:{code}"))?;
+        // It first looks at all the hardware.
+        for _ in 0..60 {
+            thread::sleep(Duration::from_millis(500));
+            if connect().and_then(|mut client| client.count()).is_ok() {
+                return Ok(());
+            }
+        }
+        Err("rgb_start".into())
+    })
+    .await
+}
+
+fn parse_color(text: &str) -> Result<Color, String> {
+    let value = text
+        .strip_prefix('#')
+        .filter(|hex| hex.len() == 6)
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .ok_or("rgb_failed")?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Ok([r, g, b])
+}
+
+/// Does `change` to one device, or to each of them. The answer is how many
+/// could not show it.
+fn apply(
+    index: Option<u32>,
+    change: impl Fn(&mut Client<TcpStream>, u32, &Device) -> io::Result<bool>,
+) -> Result<usize, String> {
+    let failed = |_| "rgb_failed".to_string();
+    let mut client = connect().map_err(failed)?;
+    let indices = match index {
+        Some(index) => vec![index],
+        None => (0..client.count().map_err(failed)?).collect(),
+    };
+    let mut unable = 0;
+    for index in indices {
+        let device = client.device(index).map_err(failed)?;
+        if !change(&mut client, index, &device).map_err(failed)? {
+            unable += 1;
+        }
+    }
+    // Answered only once the server has read everything before it.
+    client.count().map_err(failed)?;
+    Ok(unable)
+}
+
+#[tauri::command]
+pub async fn rgb_color(index: Option<u32>, color: String) -> Result<usize, String> {
+    let color = parse_color(&color)?;
+    blocking(move || {
+        apply(index, |client, index, device| {
+            client.set_color(index, device, color)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rgb_off(index: Option<u32>) -> Result<usize, String> {
+    blocking(move || {
+        apply(index, |client, index, device| {
+            client.off(index, device).map(|()| true)
+        })
+    })
+    .await
+}
+
+/// Switches to one of the devices' own effects. `mode` is its name, so that
+/// "all devices" picks it on each that has it.
+#[tauri::command]
+pub async fn rgb_mode(
+    index: Option<u32>,
+    mode: String,
+    color: Option<String>,
+    brightness: Option<u8>,
+    speed: Option<u8>,
+) -> Result<usize, String> {
+    let color = color.as_deref().map(parse_color).transpose()?;
+    blocking(move || {
+        apply(index, |client, index, device| {
+            let Some(at) = device
+                .modes
+                .iter()
+                .position(|m| m.name.eq_ignore_ascii_case(&mode))
+            else {
+                return Ok(false);
+            };
+            client
+                .set_mode(index, device, at, color, brightness, speed)
+                .map(|()| true)
+        })
+    })
+    .await
+}
+
+/// The number of lights chained on an addressable header.
+#[tauri::command]
+pub async fn rgb_resize(index: u32, zone: u32, leds: u32) -> Result<usize, String> {
+    blocking(move || {
+        apply(Some(index), |client, index, device| {
+            let Some(found) = device.zones.get(zone as usize) else {
+                return Ok(false);
+            };
+            client
+                .resize(index, zone, leds.clamp(found.min, found.max))
+                .map(|()| true)
+        })
+    })
+    .await
+}

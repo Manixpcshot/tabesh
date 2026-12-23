@@ -274,14 +274,11 @@ pub fn exclusive_fullscreen() -> bool {
     result >= 0 && state == QUNS_RUNNING_D3D_FULL_SCREEN
 }
 
-/// Starts this program again, elevated, as the frame timing helper (see
-/// [`crate::helper`]). Windows asks the user first. Fails with the shell error
-/// code, e.g. when they decline.
-pub fn start_frames_helper() -> Result<(), usize> {
-    let variable = |name| std::env::var(name).unwrap_or_default();
-    let user = format!("{}\\{}", variable("USERDOMAIN"), variable("USERNAME"));
-    let program = wide(std::env::current_exe().map_err(|_| 0usize)?);
-    let parameters = wide(format!("--frames {} \"{user}\"", std::process::id()));
+/// Starts a program elevated, without a window of its own. Windows asks the
+/// user first. Fails with the shell error code, e.g. when they decline.
+pub fn launch_elevated(program: &Path, parameters: &str) -> Result<(), usize> {
+    let program = wide(program);
+    let parameters = wide(parameters);
     let verb = wide("runas");
     // SAFETY: every pointer is null or a NUL-terminated string that outlives the call.
     let result = unsafe {
@@ -299,6 +296,16 @@ pub fn start_frames_helper() -> Result<(), usize> {
     } else {
         Err(result)
     }
+}
+
+/// Starts this program again, elevated, as the frame timing helper (see
+/// [`crate::helper`]).
+pub fn start_frames_helper() -> Result<(), usize> {
+    let variable = |name| std::env::var(name).unwrap_or_default();
+    let user = format!("{}\\{}", variable("USERDOMAIN"), variable("USERNAME"));
+    let program = std::env::current_exe().map_err(|_| 0usize)?;
+    let parameters = format!("--frames {} \"{user}\"", std::process::id());
+    launch_elevated(&program, &parameters)
 }
 
 /// The local date as `YYYY-MM-DD`.

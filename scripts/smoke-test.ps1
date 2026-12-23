@@ -586,6 +586,25 @@ try {
     }
     Start-Sleep 1
     Save-Screenshot 'settings'
+    # The Control page, against a stand-in for OpenRGB's server.
+    $rgbLog = "$work\openrgb.log"
+    $fake = Start-Process python -PassThru -NoNewWindow -ArgumentList "`"$PSScriptRoot\fake-openrgb.py`"", "`"$rgbLog`""
+    try {
+        Invoke-Button 'Control'
+        Wait-Until 'the lights are listed' {
+            Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Test Motherboard' }
+        }
+        Start-Sleep 1
+        Save-Screenshot 'control'
+        Invoke-Button 'Turn all off'
+        Wait-Until 'both devices are switched off' {
+            $sent = Get-Content $rgbLog -ErrorAction SilentlyContinue
+            ($sent -match '^1101 0 ') -and ($sent -match '^1101 1 ')
+        }
+    }
+    finally {
+        Stop-Process $fake -Force -ErrorAction SilentlyContinue
+    }
     Invoke-Button 'Restore'
     Wait-Until 'the window is restored' { -not [Win]::IsZoomed($main) }
     Invoke-Button 'Minimize'

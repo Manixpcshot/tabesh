@@ -54,6 +54,11 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     first; codes such as infinite ammo also need their newspaper (the app says which).
 
   Switching a game's cheats off removes everything Tabesh added.
+- **Control (beta)**: colours and effects for the motherboard (and the case fans on its ARGB
+  headers), memory, graphics card and coolers, through [OpenRGB](https://openrgb.org)
+  (GPL-2.0). Tabesh can install it with `winget`, along with the PawnIO driver, and starts its
+  local server when asked (Windows asks for permission). Lights only, not fan speed; fans that
+  only have a remote or button cannot be controlled.
 - **Overlay in true full screen**: the first time an overlay is on, Tabesh installs RivaTuner
   Statistics Server with `winget` (Windows asks for permission; can be turned off in
   Settings). RivaTuner draws inside the game, so the overlay and FPS show even with the game
