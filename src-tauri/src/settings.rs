@@ -99,6 +99,8 @@ pub struct Preferences {
     pub all_games: bool,
     /// Closing the window keeps Tabesh beside the clock, counting play time.
     pub close_to_tray: bool,
+    /// Degrees Celsius that bring a warning; zero for none.
+    pub temp_alert: u32,
 }
 
 impl Preferences {
@@ -107,6 +109,7 @@ impl Preferences {
         self.wallpaper_dim = self.wallpaper_dim.min(95);
         self.zoom = self.zoom.clamp(80, 150);
         self.refresh_ms = self.refresh_ms.clamp(250, 2000);
+        self.temp_alert = self.temp_alert.min(110);
     }
 }
 
@@ -141,6 +144,7 @@ impl Default for Preferences {
             run_as_admin: true,
             all_games: true,
             close_to_tray: true,
+            temp_alert: 0,
         }
     }
 }

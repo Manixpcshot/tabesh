@@ -798,6 +798,15 @@ function generalSection() {
         (on) => save({ close_to_tray: on }),
         "general.trayHint",
       ),
+      row(
+        t("general.heat"),
+        select(
+          [0, 75, 80, 85, 90, 95].map((v) => [String(v), v ? `${v}°C` : t("hotkey.off")]),
+          String(preferences.temp_alert),
+          (v) => save({ temp_alert: Number(v) }),
+        ),
+        t("general.heatHint"),
+      ),
       toggleRow("about.autoCheck", preferences.check_updates, (on) => save({ check_updates: on }), "about.autoCheckHint"),
     ),
     group(

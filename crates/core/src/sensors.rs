@@ -46,6 +46,67 @@ pub fn parse_report(text: &str) -> Vec<Hardware> {
     found
 }
 
+/// The temperature of the processor and of the hottest graphics card.
+pub fn temperatures(hardware: &[Hardware]) -> (Option<f64>, Option<f64>) {
+    let of = |device: &Hardware, names: &[&str]| {
+        let readings = || {
+            device
+                .sensors
+                .iter()
+                .filter(|sensor| sensor.kind == "Temperature")
+                .map(|sensor| (sensor.name.to_ascii_lowercase(), sensor.value))
+                // How far off the limit, not how hot.
+                .filter(|(name, _)| !name.contains("distance"))
+        };
+        names
+            .iter()
+            .find_map(|wanted| {
+                readings()
+                    .find(|(name, _)| name.contains(wanted))
+                    .map(|(_, value)| value)
+            })
+            .or_else(|| readings().map(|(_, value)| value).reduce(f64::max))
+    };
+    let cpu = hardware
+        .iter()
+        .filter(|device| device.kind == "Cpu")
+        .filter_map(|device| of(device, &["tctl", "tdie", "package", "core average"]))
+        .reduce(f64::max);
+    let gpu = hardware
+        .iter()
+        .filter(|device| device.kind.starts_with("Gpu"))
+        .filter_map(|device| of(device, &["gpu core"]))
+        .reduce(f64::max);
+    (cpu, gpu)
+}
+
+/// Warns once when a temperature stays too high, and again only after it has
+/// cooled down.
+#[derive(Debug, Default)]
+pub struct Alarm {
+    hot: u8,
+    told: bool,
+}
+
+impl Alarm {
+    /// Takes one reading; true when it is time to warn.
+    pub fn check(&mut self, degrees: Option<f64>, limit: f64) -> bool {
+        let Some(degrees) = degrees else {
+            return false;
+        };
+        if degrees >= limit {
+            self.hot = self.hot.saturating_add(1);
+        } else {
+            self.hot = 0;
+            self.told &= degrees > limit - 5.0;
+        }
+        // A short spike is normal.
+        let warn = self.hot >= 3 && !self.told;
+        self.told |= warn;
+        warn
+    }
+}
+
 /// One installed memory module.
 #[derive(Debug, PartialEq)]
 pub struct Module {
@@ -138,6 +199,26 @@ mod tests {
         assert_eq!(found[0].name, "Ryzen");
         assert_eq!(found[0].sensors.len(), 1);
         assert_eq!(found[0].sensors[0].value, 52.5);
+    }
+
+    #[test]
+    fn warns_once_until_it_cools() {
+        let mut alarm = Alarm::default();
+        let warned: Vec<bool> = [95.0, 95.0, 95.0, 95.0, 88.0, 95.0, 95.0, 95.0, 70.0, 95.0, 95.0, 95.0]
+            .into_iter()
+            .map(|degrees| alarm.check(Some(degrees), 90.0))
+            .collect();
+        let at: Vec<usize> = (0..warned.len()).filter(|&i| warned[i]).collect();
+        assert_eq!(at, [2, 11]);
+        assert!(!alarm.check(None, 90.0));
+    }
+
+    #[test]
+    fn picks_the_temperature_that_matters() {
+        let found = parse_report(
+            "H\tCpu\tc\nS\tTemperature\tCore #1 Distance to TjMax\t99\nS\tTemperature\tCPU Package\t61\nH\tGpuNvidia\tg\nS\tTemperature\tGPU Hot Spot\t80\nS\tTemperature\tGPU Core\t66\n",
+        );
+        assert_eq!(temperatures(&found), (Some(61.0), Some(66.0)));
     }
 
     fn structure(size: u16) -> Vec<u8> {

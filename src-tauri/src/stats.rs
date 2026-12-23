@@ -6,6 +6,7 @@
 //! administrator can change it and runs it. It ends with the launcher.
 
 use crate::shm::Table;
+use crate::tray;
 use crate::windows::{self, WinSystem};
 use serde::Serialize;
 use std::fs;
@@ -16,7 +17,7 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use tabesh_core::sensors::parse_report;
+use tabesh_core::sensors::{parse_report, temperatures, Alarm};
 use tabesh_core::{Hive, System};
 
 /// The same name as in `mods/sensors/Program.cs`.
@@ -111,37 +112,74 @@ fn driver() -> bool {
         .is_some()
 }
 
-#[tauri::command]
-pub fn sensors_view() -> View {
-    let mut live = false;
-    let mut hardware = Vec::new();
-    if let Some((counter, data)) = table().and_then(Table::read) {
-        let mut last = BEAT.lock().unwrap_or_else(PoisonError::into_inner);
-        if counter != last.0 {
-            *last = (counter, Some(Instant::now()));
+/// What the reader last delivered, or `None` while it is not running.
+fn report() -> Option<Vec<tabesh_core::sensors::Hardware>> {
+    let (counter, data) = table().and_then(Table::read)?;
+    let mut last = BEAT.lock().unwrap_or_else(PoisonError::into_inner);
+    if counter != last.0 {
+        *last = (counter, Some(Instant::now()));
+    }
+    last.1
+        .is_some_and(|at| at.elapsed() < Duration::from_secs(15))
+        .then(|| parse_report(&String::from_utf8_lossy(&data)))
+}
+
+/// Watches the temperatures for the user's limit.
+#[derive(Default)]
+pub struct Heat {
+    cpu: Alarm,
+    gpu: Alarm,
+}
+
+impl Heat {
+    pub fn check(&mut self, limit: u32, farsi: bool) {
+        if limit == 0 {
+            return;
         }
-        live = last
-            .1
-            .is_some_and(|at| at.elapsed() < Duration::from_secs(15));
-        if live {
-            hardware = parse_report(&String::from_utf8_lossy(&data))
-                .into_iter()
-                .map(|found| Hardware {
-                    kind: found.kind,
-                    name: found.name,
-                    sensors: found
-                        .sensors
-                        .into_iter()
-                        .map(|sensor| Sensor {
-                            kind: sensor.kind,
-                            name: sensor.name,
-                            value: sensor.value,
-                        })
-                        .collect(),
-                })
-                .collect();
+        let Some(hardware) = report() else {
+            return;
+        };
+        let (cpu, gpu) = temperatures(&hardware);
+        let limit = f64::from(limit);
+        for (alarm, degrees, name, persian) in [
+            (&mut self.cpu, cpu, "Processor", "پردازنده"),
+            (&mut self.gpu, gpu, "Graphics card", "کارت گرافیک"),
+        ] {
+            if alarm.check(degrees, limit) {
+                let degrees = degrees.unwrap_or_default().round();
+                let text = if farsi {
+                    format!("دمای {persian} به {degrees}° رسیده است.")
+                } else {
+                    format!("{name} is at {degrees}°C.")
+                };
+                let title = if farsi { "هشدار دما" } else { "Running hot" };
+                tray::notify(title, &text);
+            }
         }
     }
+}
+
+#[tauri::command]
+pub fn sensors_view() -> View {
+    let found = report();
+    let live = found.is_some();
+    let hardware = found
+        .unwrap_or_default()
+        .into_iter()
+        .map(|found| Hardware {
+            kind: found.kind,
+            name: found.name,
+            sensors: found
+                .sensors
+                .into_iter()
+                .map(|sensor| Sensor {
+                    kind: sensor.kind,
+                    name: sensor.name,
+                    value: sensor.value,
+                })
+                .collect(),
+        })
+        .collect();
     View {
         live,
         driver: driver(),

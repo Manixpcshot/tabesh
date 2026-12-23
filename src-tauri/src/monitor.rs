@@ -3,6 +3,7 @@
 use crate::clean;
 use crate::library;
 use crate::state::Shared;
+use crate::stats;
 use crate::tray;
 use crate::windows;
 use std::sync::Arc;
@@ -25,6 +26,7 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
             return;
         };
         let mut tick = 0u32;
+        let mut heat = stats::Heat::default();
         loop {
             if tick.is_multiple_of(LIBRARY_EVERY) {
                 library::rescan(&shared);
@@ -50,6 +52,8 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
                 }
             }
             clean::automatic(&shared, started);
+            let preferences = shared.preferences();
+            heat.check(preferences.temp_alert, preferences.language == "fa");
             tick = tick.wrapping_add(1);
             thread::sleep(PROCESS_INTERVAL);
         }
