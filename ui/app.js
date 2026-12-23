@@ -72,6 +72,8 @@ const state = {
   /** The newer release, if one was found. */
   update: null,
   updating: false,
+  /** The notes of this version, for the About page. */
+  notes: "",
 };
 const cards = new Map();
 let toastTimer;
@@ -1841,6 +1843,7 @@ function aboutSection() {
       h("button", { type: "button", className: "primary", onclick: () => checkForUpdate(true) }, t("update.check")),
     ),
     h("p", { className: "hint" }, t("about.text")),
+    releaseNotes(state.notes) ? group("update.notes", [releaseNotes(state.notes)]) : null,
     group(
       "group.keys",
       [
@@ -1858,6 +1861,21 @@ function aboutSection() {
 // ---------- updates ----------
 
 const updateDialog = document.getElementById("update");
+
+/** The part of the release notes written in the interface's language. */
+function releaseNotes(notes) {
+  const heading = state.snapshot.preferences.language === "fa" ? "## تازه‌ها" : "## What's new";
+  const lines = String(notes ?? "").split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === heading);
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.startsWith("## "));
+  const items = rest
+    .slice(0, end < 0 ? rest.length : end)
+    .filter((line) => line.startsWith("- "))
+    .map((line) => h("li", {}, line.slice(2)));
+  return items.length ? h("ul", { className: "notes" }, items) : null;
+}
 
 /** Asks GitHub for a newer release. Stays quiet at startup unless there is one. */
 async function checkForUpdate(manual) {
@@ -1879,7 +1897,8 @@ async function checkForUpdate(manual) {
 
 function renderUpdate(error) {
   if (!state.update) return;
-  const { version, size } = state.update;
+  const { version, size, notes } = state.update;
+  const changes = releaseNotes(notes);
   const parts = [
     h("h3", {}, t("update.title")),
     h(
@@ -1891,6 +1910,8 @@ function renderUpdate(error) {
         size: (size / 1048576).toFixed(1),
       }),
     ),
+    changes ? h("h4", {}, t("update.notes")) : null,
+    changes,
     h("p", { className: "hint" }, t("update.restart")),
     state.updating ? h("progress", { max: 100, value: 0 }) : null,
     error ? h("p", { className: "warning", role: "alert" }, error) : null,
@@ -2032,6 +2053,8 @@ function showPage(page) {
   loadTools();
   renderStats();
   loadStats();
+  renderPads();
+  loadPads();
 }
 
 function openSettings(section) {
@@ -2097,6 +2120,12 @@ async function refresh() {
     const first = !state.snapshot;
     if (await load()) {
       if (first) {
+        invoke("release_notes")
+          .then((notes) => {
+            state.notes = notes;
+            renderSettings();
+          })
+          .catch(() => {});
         showPage(state.page);
         if (state.snapshot.preferences.check_updates) checkForUpdate(false);
       }

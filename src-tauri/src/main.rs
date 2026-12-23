@@ -17,6 +17,7 @@ mod icon;
 mod menu;
 mod monitor;
 mod overlay;
+mod pads;
 mod playtime;
 mod rgb;
 mod rtss;
@@ -141,6 +142,7 @@ fn main() {
             updater::check_update,
             updater::install_update,
             updater::open_downloads,
+            updater::release_notes,
             commands::allow_fps,
             commands::set_page,
             commands::reset_page,
@@ -175,6 +177,12 @@ fn main() {
             stats::sensors_driver,
             specs::specs,
             icon::set_app_icon,
+            pads::pads_view,
+            pads::pads_input,
+            pads::pads_measure,
+            pads::pads_emulate,
+            pads::pads_stop,
+            pads::pads_driver,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")

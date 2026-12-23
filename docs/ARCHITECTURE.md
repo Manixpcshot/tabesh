@@ -69,6 +69,17 @@ copy renames itself aside, takes its place and starts the new file. So the relea
 asset names `Tabesh-portable.exe` and `Tabesh-setup.exe` must not change. The files
 are not code-signed: the trust anchor is HTTPS to this repository.
 
+The release's description is `RELEASE_NOTES.md`; the app shows the part in its own
+language before updating, and on the About page for the version it was built from.
+
+## Controllers
+
+`src-tauri/src/pads.rs` lists HID game controllers and XInput slots, reads them, and
+feeds virtual ones through ViGEmBus' IOCTLs (no client library). Report parsing,
+button mapping, virtual report layouts and the genuine-or-copy judgement (after
+[dualshock-tools](https://github.com/dualshock-tools/dualshock-tools.github.io), MIT)
+are in `crates/core/src/pads.rs` with tests.
+
 ## Releases
 
 `.github/workflows/release.yml` runs on each push to `main` and publishes

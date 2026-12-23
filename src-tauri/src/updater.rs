@@ -31,6 +31,8 @@ const SIZE_LIMIT: u64 = 200 * 1024 * 1024;
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
+    /// The release notes.
+    body: Option<String>,
     assets: Vec<Asset>,
 }
 
@@ -47,6 +49,7 @@ struct Asset {
 pub struct Update {
     version: String,
     size: u64,
+    notes: String,
 }
 
 /// Networks drop now and then, so a failed request is tried again.
@@ -61,7 +64,7 @@ fn patiently<T>(mut attempt: impl FnMut() -> Result<T, String>) -> Result<T, Str
 }
 
 /// The newer release and its file for this kind of copy, if there is one.
-fn newer_release(current: &str, installed: bool) -> Result<Option<(String, Asset)>, String> {
+fn newer_release(current: &str, installed: bool) -> Result<Option<(Update, Asset)>, String> {
     let body = patiently(|| http::get(LATEST, 4 * 1024 * 1024, |_| {}))
         .map_err(|error| format!("update_network:{error}"))?;
     let release: Release =
@@ -76,8 +79,12 @@ fn newer_release(current: &str, installed: bool) -> Result<Option<(String, Asset
         .into_iter()
         .find(|asset| asset.name == wanted)
         .map(|asset| {
-            let version = release.tag_name.trim_start_matches('v').to_string();
-            (version, asset)
+            let update = Update {
+                version: release.tag_name.trim_start_matches('v').to_string(),
+                size: asset.size,
+                notes: release.body.unwrap_or_default(),
+            };
+            (update, asset)
         }))
 }
 
@@ -114,14 +121,15 @@ pub async fn check_update(app: AppHandle) -> Result<Option<Update>, String> {
     let current = app.package_info().version.to_string();
     let installed = is_installed(&current_executable()?);
     blocking(move || {
-        Ok(
-            newer_release(&current, installed)?.map(|(version, asset)| Update {
-                version,
-                size: asset.size,
-            }),
-        )
+        Ok(newer_release(&current, installed)?.map(|(update, _)| update))
     })
     .await
+}
+
+/// The notes of the release this copy was built from.
+#[tauri::command]
+pub fn release_notes() -> &'static str {
+    include_str!("../../RELEASE_NOTES.md")
 }
 
 /// Downloads and applies the latest release, then restarts. Emits

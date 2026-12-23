@@ -3,7 +3,7 @@
 // sensor reader (stats.rs), drives from disks.rs. Uses `tools`, `toolDo`,
 // `size`, `isolated` and `meter` from tools.js, `state` and `t` from app.js.
 
-const STATS_TABS = ["overview", "cpu", "gpu", "power", "memory", "board", "drives", "system"];
+const STATS_TABS = ["overview", "cpu", "gpu", "power", "memory", "board", "drives", "pads", "system"];
 /** Readings kept for the graphs: two minutes. */
 const KEPT = 60;
 
@@ -28,6 +28,7 @@ async function loadStats() {
   if (!stats.disks || stats.tab === "drives" || stats.rounds % 3 === 0) {
     stats.disks = await invoke("disks_view").catch(() => stats.disks);
   }
+  if (stats.tab === "pads") await fetchPads();
   stats.rounds += 1;
   if (state.page !== "stats") return;
   remember();
@@ -719,6 +720,7 @@ function renderStats() {
     memory: memoryTab,
     board: boardTab,
     drives: drivesContent,
+    pads: padStats,
     system: systemTab,
   }[stats.tab]();
   page.replaceChildren(

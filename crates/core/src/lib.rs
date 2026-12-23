@@ -9,6 +9,7 @@ pub mod effects;
 pub mod frames;
 pub mod games;
 pub mod overlay;
+pub mod pads;
 pub mod rgb;
 pub mod sensors;
 pub mod stores;

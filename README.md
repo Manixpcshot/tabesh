@@ -54,6 +54,12 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     first; codes such as infinite ammo also need their newspaper (the app says which).
 
   Switching a game's cheats off removes everything Tabesh added.
+- **Controllers**: a live drawing of a DualSense, DualShock 4, Xbox or generic controller to
+  test every button and stick, with a genuine-or-copy check for Sony controllers on USB (a
+  heuristic; Xbox controllers cannot be checked). A controller games do not know can be shown to
+  them as an Xbox 360 or DualShock 4 through [ViGEmBus](https://github.com/nefarius/ViGEmBus)
+  (BSD-3, installed with `winget` when you ask; the project is no longer developed). Stats has a
+  Controllers tab with battery, report rate and stick drift.
 - **Control**: colours and effects for the motherboard (and the case fans on its ARGB
   headers), memory, graphics card and coolers, through [OpenRGB](https://openrgb.org)
   (GPL-2.0). A 2D drawing of the case previews the colours; click a part to set it. Tabesh can install it with `winget`, along with the PawnIO driver, and starts its
