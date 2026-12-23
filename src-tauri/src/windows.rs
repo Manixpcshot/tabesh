@@ -18,7 +18,7 @@ use windows_sys::Win32::System::ProcessStatus::{
 };
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-    REG_BINARY, REG_DWORD, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
+    REG_BINARY, REG_DWORD, REG_SZ, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -37,6 +37,48 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// NUL-terminated UTF-16.
 pub fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     text.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// Passed when Windows starts Tabesh at sign-in.
+pub const AUTOSTART_FLAG: &str = "--autostart";
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_NAME: &str = "Tabesh";
+
+fn autostart_command() -> Option<String> {
+    let program = std::env::current_exe().ok()?;
+    Some(format!("\"{}\" {AUTOSTART_FLAG}", program.display()))
+}
+
+/// Whether Windows starts this copy of Tabesh at sign-in.
+pub fn autostart() -> bool {
+    let registered = WinSystem.registry(Hive::CurrentUser, RUN_KEY, RUN_NAME);
+    registered.is_some() && registered == autostart_command()
+}
+
+pub fn set_autostart(on: bool) -> io::Result<()> {
+    let (key, name) = (wide(RUN_KEY), wide(RUN_NAME));
+    if !on {
+        // SAFETY: NUL-terminated strings. A value already gone is fine.
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
+        return Ok(());
+    }
+    let command = wide(autostart_command().ok_or(io::ErrorKind::NotFound)?);
+    // SAFETY: NUL-terminated strings and a buffer of the stated length.
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            name.as_ptr(),
+            REG_SZ,
+            command.as_ptr().cast(),
+            std::mem::size_of_val(command.as_slice()) as u32,
+        )
+    };
+    if status == ERROR_SUCCESS {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status as i32))
+    }
 }
 
 pub struct WinSystem;

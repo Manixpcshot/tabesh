@@ -743,7 +743,7 @@ input[type="color"] {
   display: flex;
 }
 #settings aside {
-  width: 200px;
+  width: 220px;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -752,6 +752,10 @@ input[type="color"] {
   border-inline-end: 1px solid var(--line);
 }
 #settings aside button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-block: 10px;
   border-color: transparent;
   background: none;
   text-align: start;
@@ -760,14 +764,134 @@ input[type="color"] {
 #settings aside button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ui-accent) 18%, transparent);
   color: var(--text);
+  font-weight: 700;
+}
+#settings aside svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#settings aside button[aria-pressed="true"] svg {
+  stroke: var(--ui-accent);
+}
+.section-head {
+  margin-bottom: 18px;
+}
+.panel .section-head h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.section-head p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.group {
+  margin-bottom: 18px;
+}
+.group > h4 {
+  margin: 0 4px 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sheet {
+  padding: 2px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.sheet > .row:last-child {
+  border-bottom: 0;
+}
+.sheet > .row {
+  padding-block: 13px;
+}
+.sheet > .themes {
+  padding-top: 14px;
+}
+.ok {
+  color: #54d66e;
+  font-size: 12px;
+}
+:root.light .ok {
+  color: #1f7a37;
+}
+button.danger {
+  border-color: #e5484d88;
+  color: #ff7a7e;
+}
+:root.light button.danger {
+  color: #b3262b;
+}
+button.danger.armed {
+  background: #e5484d;
+  color: #fff;
+}
+.identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 12px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--ui-accent) 20%, transparent), transparent 70%), var(--panel);
+}
+.identity img {
+  width: 52px;
+  height: 52px;
+}
+.identity b {
+  font: 700 24px/1.2 "Rajdhani", sans-serif;
+  letter-spacing: 0.25em;
+}
+.identity p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.identity button {
+  margin-inline-start: auto;
+}
+.identity + .hint {
+  margin-bottom: 18px;
+}
+kbd {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-bottom-width: 3px;
+  border-radius: 7px;
+  font: 600 12px/1.4 Consolas, monospace;
+}
+.libbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pin {
+  color: #e8b923;
+}
+.pin-toggle[aria-pressed="true"] {
+  border-color: #e8b92388;
+  color: #e8b923;
+}
+:root.light .pin-toggle[aria-pressed="true"] {
+  color: #8a6800;
 }
 .panel {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  /* One centred column in a wide window (200px is the sidebar). */
+  /* One centred column in a wide window (220px is the sidebar). */
   --column: 820px;
-  padding: 18px max(28px, (100vw - 200px - var(--column)) / 2) 32px;
+  padding: 18px max(28px, (100vw - 220px - var(--column)) / 2) 32px;
 }
 .panel h2 {
   margin-bottom: 14px;
@@ -1657,4 +1781,10 @@ output {
 }
 [dir="rtl"] .rgb-case .tag text {
   direction: rtl;
+}
+.chips .pin {
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: #07080dcc;
+  font-size: 12px;
 }

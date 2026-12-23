@@ -7,12 +7,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
 use tabesh_core::{catalog, running_pids, ProcessInfo};
+use tauri::{AppHandle, Manager};
 
 const PROCESS_INTERVAL: Duration = Duration::from_millis(1500);
 /// Installs change rarely, so look for them every few process scans.
 const DETECT_EVERY: u32 = 4;
 
-pub fn spawn(shared: Arc<Shared>) {
+pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
     thread::spawn(move || {
         // Only fails on unsupported platforms; statuses then stay "checking".
         let Ok(mut system) = sysinfo::System::new() else {
@@ -27,6 +28,9 @@ pub fn spawn(shared: Arc<Shared>) {
                     .then(|| shared.detect(game));
                 let pids = running_pids(game, &processes);
                 shared.observe_play(game.id(), !pids.is_empty(), &windows::today());
+                if shared.game_closed(game.id(), !pids.is_empty()) {
+                    bring_back(&app);
+                }
                 let mut games = shared.games();
                 let state = games.entry(game.id()).or_default();
                 state.since = (!pids.is_empty()).then(|| state.since.unwrap_or_else(Instant::now));
@@ -39,6 +43,13 @@ pub fn spawn(shared: Arc<Shared>) {
             thread::sleep(PROCESS_INTERVAL);
         }
     });
+}
+
+fn bring_back(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 fn list_processes(system: &mut sysinfo::System) -> Vec<ProcessInfo> {

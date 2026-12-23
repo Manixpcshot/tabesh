@@ -42,6 +42,15 @@
 
     <main id="library" class="page">
       <p class="loading" data-i18n="library.scanning"></p>
+      <div class="libbar" hidden>
+        <label for="sort" data-i18n="library.sort"></label>
+        <select id="sort">
+          <option value="default" data-i18n="sort.default"></option>
+          <option value="name" data-i18n="sort.name"></option>
+          <option value="played" data-i18n="sort.played"></option>
+          <option value="recent" data-i18n="sort.recent"></option>
+        </select>
+      </div>
       <div class="groups">
         <section data-group="installed" hidden>
           <h2><span data-i18n="library.installed"></span> <small></small></h2>

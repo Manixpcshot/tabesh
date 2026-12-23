@@ -30,6 +30,8 @@ pub struct Shared {
     preview: Mutex<Option<(&'static str, Instant)>>,
     sample: Mutex<Sample>,
     playtime: Mutex<Playtime>,
+    /// The game Tabesh minimised itself for, and whether it has been seen.
+    bring_back: Mutex<Option<(&'static str, bool)>>,
 }
 
 impl Shared {
@@ -42,6 +44,7 @@ impl Shared {
             games: Mutex::default(),
             preview: Mutex::default(),
             sample: Mutex::default(),
+            bring_back: Mutex::default(),
         }
     }
 
@@ -87,6 +90,38 @@ impl Shared {
         let mut settings = lock(&self.settings);
         change(&mut settings);
         settings.save(&self.settings_path)
+    }
+
+    pub fn export_settings(&self) -> serde_json::Result<String> {
+        serde_json::to_string_pretty(&*lock(&self.settings))
+    }
+
+    pub fn is_favorite(&self, game_id: &str) -> bool {
+        lock(&self.settings).favorites.contains(game_id)
+    }
+
+    /// Show the launcher again once this game has run and closed.
+    pub fn bring_back_after(&self, game_id: &'static str) {
+        *lock(&self.bring_back) = Some((game_id, false));
+    }
+
+    /// Told what the monitor sees; `true` once, when that game has closed.
+    pub fn game_closed(&self, game_id: &str, running: bool) -> bool {
+        let mut wait = lock(&self.bring_back);
+        match wait.as_mut() {
+            Some((id, seen)) if *id == game_id => {
+                if running {
+                    *seen = true;
+                    false
+                } else if *seen {
+                    *wait = None;
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
     }
 
     /// Looks for a game now, honouring a location chosen by the user.
