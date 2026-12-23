@@ -2453,6 +2453,20 @@ window.addEventListener("resize", async () => {
   await showMaximized();
 });
 
+// Ctrl+F goes to the library's search; Escape empties it.
+addEventListener("keydown", (event) => {
+  const search = document.getElementById("search");
+  if (state.page !== "library") return;
+  if (event.ctrlKey && event.code === "KeyF") {
+    event.preventDefault();
+    search.focus();
+    search.select();
+  } else if (event.key === "Escape" && event.target === search) {
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+  }
+});
+
 document.getElementById("search").addEventListener("input", () => {
   if (state.snapshot) renderLibrary();
 });

@@ -64,7 +64,7 @@ function cheatSections(id, view, actions) {
     row(label, h("div", { className: "buttons" }, list), hint);
   const section = (name, icon, ...nodes) => ({ id: name, icon, nodes });
 
-  if (view.kind === "typed") return typedSections(id, view, actions);
+  if (view.kind === "typed") return typedSections(view, actions);
 
   if (id === "muck") {
     return [
@@ -175,6 +175,7 @@ function cheatSections(id, view, actions) {
 }
 
 const GROUP_ICONS = {
+  setup: "⚙",
   player: "♥",
   money: "◆",
   wanted: "★",
@@ -185,11 +186,11 @@ const GROUP_ICONS = {
 };
 
 /** One row per code of the game's own, grouped. */
-function typedSections(id, view, { t, type }) {
+function typedSections(view, { t, type }) {
   const groups = new Map();
   for (const code of view.codes) {
     if (!groups.has(code.group)) groups.set(code.group, []);
-    const name = t(`code.${id}.${code.id}`);
+    const name = t(code.label ? `label.${code.label}` : `code.${view.how}.${code.id}`);
     groups.get(code.group).push(
       h(
         "div",
@@ -214,7 +215,7 @@ function typedSections(id, view, { t, type }) {
 
 /** What to say above the controls. */
 function cheatStatus(id, view) {
-  if (view.kind === "typed") return view.running ? `typed.${id}` : "start";
+  if (view.kind === "typed") return view.running ? `typed.${view.how}` : "start";
   return view.connected ? "connected" : view.running ? "restart" : "waiting";
 }
 

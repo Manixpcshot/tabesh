@@ -4,7 +4,7 @@ use crate::windows::{self, wide};
 use std::sync::{Mutex, TryLockError};
 use std::thread;
 use std::time::Duration;
-use tabesh_core::cheats::codes::{keystrokes, CONSOLE_KEY, ENTER_KEY};
+use tabesh_core::cheats::codes::{keystrokes, Entry, ENTER_KEY};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, LoadKeyboardLayoutW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -19,10 +19,9 @@ const SHIFT_KEY: u16 = 0x2A;
 /// Long enough for a game to see each key on its own frame.
 const HELD: Duration = Duration::from_millis(30);
 
-/// Brings the game forward and types `text` and Enter, after opening its
-/// console if it has one. Nothing is typed unless the game has the focus, and
+/// Brings the game forward and types `text` the way `entry` says. Nothing is typed unless the game has the focus, and
 /// a second code asked for while one is being typed is dropped.
-pub fn enter(window: usize, pids: &[u32], text: &str, console: bool) -> Result<(), String> {
+pub fn enter(window: usize, pids: &[u32], text: &str, entry: Entry) -> Result<(), String> {
     // Two codes at once would mix their letters.
     static TYPING: Mutex<()> = Mutex::new(());
     let _typing = match TYPING.try_lock() {
@@ -32,7 +31,7 @@ pub fn enter(window: usize, pids: &[u32], text: &str, console: bool) -> Result<(
     };
     let window = window as HWND;
     // Shift may be bound to something in the game, and a console ignores case.
-    let text = if console {
+    let text = if entry.lowercase {
         text.to_ascii_lowercase()
     } else {
         text.to_string()
@@ -66,7 +65,7 @@ pub fn enter(window: usize, pids: &[u32], text: &str, console: bool) -> Result<(
         )
     };
     set_layout(window, english as isize);
-    let typed = type_keys(&keys, console, focused);
+    let typed = type_keys(&keys, entry, focused);
     // The player's own language again, once the game has read the keys.
     if before != english && !before.is_null() {
         thread::sleep(Duration::from_millis(200));
@@ -82,13 +81,13 @@ fn set_layout(window: HWND, layout: isize) {
 
 fn type_keys(
     keys: &[(u16, bool)],
-    console: bool,
+    entry: Entry,
     focused: impl Fn() -> bool,
 ) -> Result<(), String> {
     // Time for the game to resume.
     thread::sleep(Duration::from_millis(500));
-    if console {
-        tap(CONSOLE_KEY, false);
+    if !entry.open.is_empty() {
+        chord(entry.open);
         thread::sleep(Duration::from_millis(400));
     }
     for &(key, shift) in keys {
@@ -98,9 +97,29 @@ fn type_keys(
         }
         tap(key, shift);
     }
-    thread::sleep(Duration::from_millis(100));
-    tap(ENTER_KEY, false);
+    if entry.enter {
+        thread::sleep(Duration::from_millis(100));
+        tap(ENTER_KEY, false);
+    }
+    if !entry.close.is_empty() {
+        thread::sleep(Duration::from_millis(200));
+        if focused() {
+            chord(entry.close);
+        }
+    }
     Ok(())
+}
+
+/// Presses keys together, such as Ctrl + Shift + C.
+fn chord(keys: &[u16]) {
+    for &key in keys {
+        send(key, 0);
+        thread::sleep(HELD);
+    }
+    for &key in keys.iter().rev() {
+        send(key, KEYEVENTF_KEYUP);
+    }
+    thread::sleep(HELD);
 }
 
 fn tap(key: u16, shift: bool) {

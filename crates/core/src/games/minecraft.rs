@@ -1,5 +1,6 @@
 //! Minecraft: Java Edition with the official Minecraft Launcher.
 
+use crate::cheats::{codes, CheatKind};
 use super::{Feature, FeatureKind, Game};
 use crate::{Detection, LaunchPlan, Note, ProcessInfo, System};
 use std::fs;
@@ -17,6 +18,10 @@ const CLIENT_MAIN_CLASSES: [&str; 3] = [
 pub struct MinecraftJava;
 
 impl Game for MinecraftJava {
+    fn cheats(&self) -> Option<CheatKind> {
+        Some(CheatKind::Typed(&codes::MINECRAFT_JAVA))
+    }
+
     fn id(&self) -> &'static str {
         "minecraft-java"
     }

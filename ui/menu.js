@@ -56,8 +56,10 @@ async function load() {
   const game = snapshot.games.find((g) => g.id === id);
   language = snapshot.preferences.language === "fa" ? "fa" : "en";
   // Up to 12 MB of picture, so not fetched again at every poll.
-  if (game.page.art && custom?.id !== id) custom = { id, url: await invoke("art_url", { id }) };
-  const art = (game.page.art && custom?.url) || `assets/${id}.jpg`;
+  // A game found in a store has a picture there, not among Tabesh's own.
+  const own = game.page.art || game.picture;
+  if (own && custom?.id !== id) custom = { id, url: await invoke("art_url", { id }) };
+  const art = (own && custom?.url) || `assets/${id}.jpg`;
   current = { id, view, game, art };
   render();
 }
