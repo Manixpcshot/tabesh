@@ -2,6 +2,7 @@
 
 use crate::clean;
 use crate::library;
+use crate::rgb;
 use crate::state::Shared;
 use crate::stats;
 use crate::tray;
@@ -52,6 +53,7 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
                 }
             }
             clean::automatic(&shared, started);
+            rgb::follow(&shared);
             let preferences = shared.preferences();
             heat.check(preferences.temp_alert, preferences.language == "fa");
             tick = tick.wrapping_add(1);

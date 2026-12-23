@@ -4,7 +4,8 @@ use crate::playtime::{Played, Playtime};
 use crate::sensors::{Sample, Stats};
 use crate::settings::{OverlaySettings, PageSettings, Preferences, Settings};
 use crate::windows::WinSystem;
-use std::collections::{BTreeSet, HashMap};
+use crate::rgb::Profile;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -100,6 +101,12 @@ impl Shared {
             .collect();
         let all = settings.preferences.all_games;
         (all, added, settings.hidden_games.clone())
+    }
+
+    /// The saved lighting looks, and which game brings which.
+    pub fn lighting(&self) -> (Vec<Profile>, BTreeMap<String, String>) {
+        let settings = lock(&self.settings);
+        (settings.lighting.clone(), settings.game_lighting.clone())
     }
 
     pub fn hidden_games(&self) -> usize {

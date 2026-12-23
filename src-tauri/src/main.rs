@@ -134,6 +134,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             library::add_game,
+            rgb::rgb_profiles,
+            rgb::rgb_profile_save,
+            rgb::rgb_profile_apply,
+            rgb::rgb_profile_delete,
+            rgb::rgb_profile_game,
             library::remove_game,
             library::show_hidden,
             library::rescan_games,

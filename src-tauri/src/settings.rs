@@ -32,6 +32,9 @@ pub struct Settings {
     pub custom_games: Vec<CustomGame>,
     /// Store games the user took out of it.
     pub hidden_games: BTreeSet<String>,
+    /// Saved lighting looks, and the one each game brings with it.
+    pub lighting: Vec<crate::rgb::Profile>,
+    pub game_lighting: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -425,6 +428,8 @@ impl Settings {
         self.favorites = backup.favorites;
         self.custom_games = backup.custom_games;
         self.hidden_games = backup.hidden_games;
+        self.lighting = backup.lighting;
+        self.game_lighting = backup.game_lighting;
         true
     }
 
