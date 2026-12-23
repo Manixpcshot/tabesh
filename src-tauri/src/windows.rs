@@ -183,7 +183,7 @@ fn launch_as_user(plan: &LaunchPlan) -> bool {
                 r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
                 "SystemRoot",
             )
-            .map(|root| format!(r"\"{root}\explorer.exe\""))
+            .map(|root| format!(r#""{root}\explorer.exe""#))
     };
     let (command, folder) = match plan {
         LaunchPlan::Uri(uri) => (explorer().map(|e| format!("{e} \"{uri}\"")), None),
