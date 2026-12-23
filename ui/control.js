@@ -77,6 +77,10 @@ const countOf = (part) => {
   return devicesOf(part).length + (part === "case" ? rgbHeaders().length : 0);
 };
 
+/** A part that was not found is left out, once anything at all was found. */
+const shown = (part) =>
+  part === "all" || countOf(part) > 0 || (part !== "other" && !rgbDevices().length);
+
 /** How the drawing should light one part. */
 function lightOf(part, at = 0) {
   const headers = part === "case" ? rgbHeaders().filter(({ zone }) => zone.leds > 0) : [];
@@ -208,6 +212,10 @@ function rgbPreview() {
   };
   for (const part of stage.querySelectorAll(".part")) {
     const id = part.dataset.part;
+    if (!shown(id)) {
+      part.remove();
+      continue;
+    }
     if (id === "ram") {
       part.querySelectorAll(".stick").forEach((stick, at) => paint(stick, lightOf("ram", at)));
     } else {
@@ -490,7 +498,10 @@ function partCards(part) {
   // Whatever holds these lights: the device itself, or the headers' board.
   const holder = own[0] ?? headers[0]?.device;
   const same = new Set([...own, ...headers.map((header) => header.device)].map((d) => d.index));
-  return [...cards, reviveButton(same.size === 1 ? holder.index : null)];
+  cards.push(reviveButton(same.size === 1 ? holder.index : null));
+  // Software only reaches the fans that are wired to the motherboard.
+  if (part === "case" && headers.length) cards.push(h("p", { className: "hint" }, t("control.fansStuck")));
+  return cards;
 }
 
 function rgbPanel() {
@@ -505,8 +516,7 @@ function rgbPanel() {
 }
 
 function rgbTabs() {
-  // "Other devices" only takes room when there are some.
-  const parts = Object.keys(RGB_PARTS).filter((part) => part !== "other" || countOf(part));
+  const parts = Object.keys(RGB_PARTS).filter(shown);
   return h(
     "div",
     { className: "rgb-tabs" },
@@ -551,6 +561,7 @@ function renderControl() {
   const scroll = page.scrollTop;
   const view = rgb.view;
   rgb.seen = JSON.stringify([view, rgb.busy]);
+  if (!shown(rgb.part)) rgb.part = "all";
   const content = [
     h(
       "div",
@@ -576,7 +587,7 @@ function renderControl() {
       "details",
       { className: "rgb-help" },
       h("summary", {}, t("control.help")),
-      ["help.case", "help.z5", "help.other", "help.limits"].map((key) => h("p", {}, t(`control.${key}`))),
+      ["help.case", "help.z5", "help.gpu", "help.other", "help.limits"].map((key) => h("p", {}, t(`control.${key}`))),
     ),
   ];
   // Keep the help open across redraws.
