@@ -75,7 +75,7 @@ function ramCard() {
     h(
       "header",
       {},
-      h("h3", {}, t("ram.title")),
+      h("h3", {}, glyph("memory"), t("ram.title")),
       last ? h("span", { className: "tag" }, `${t(last.automatic ? "ram.automatic" : "ram.manual")} · ${last.at}`) : null,
     ),
     ram ? meter(ram.used / ram.total) : null,
@@ -137,7 +137,7 @@ function tempCard() {
   return h(
     "section",
     { className: "tool-card" },
-    h("header", {}, h("h3", {}, t("temp.title"))),
+    h("header", {}, h("h3", {}, glyph("cleaner"), t("temp.title"))),
     h(
       "div",
       { className: "volumes" },

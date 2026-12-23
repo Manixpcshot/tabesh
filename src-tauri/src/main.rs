@@ -4,6 +4,7 @@
 #[cfg(not(windows))]
 compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable part.");
 
+mod admin;
 mod backup;
 mod cheats;
 mod clean;
@@ -63,6 +64,11 @@ fn main() {
         }
     }
 
+    // Ask for administrator rights once, before there is a window.
+    if !admin::start() {
+        return;
+    }
+
     tauri::Builder::default()
         // A second instance would draw a second overlay; focus the first instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -73,6 +79,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            admin::hear_others();
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let shared = Arc::new(state::Shared::load(settings_path));
             updater::clean_up();
@@ -125,6 +132,7 @@ fn main() {
             commands::set_preferences,
             commands::set_favorite,
             commands::set_autostart,
+            admin::restart_elevated,
             backup::export_settings,
             backup::import_settings,
             backup::reset_preferences,

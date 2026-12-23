@@ -28,6 +28,8 @@ pub struct Snapshot {
     preferences: Preferences,
     /// Whether Windows starts Tabesh at sign-in.
     autostart: bool,
+    /// Whether Tabesh runs as an administrator.
+    elevated: bool,
     /// Whether RivaTuner Statistics Server is on this PC.
     rtss_installed: bool,
     widgets: Vec<&'static str>,
@@ -112,6 +114,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
         today: windows::today(),
         preferences: shared.preferences(),
         autostart: windows::autostart(),
+        elevated: windows::is_elevated(),
         rtss_installed: rtss::executable().is_some(),
         widgets: widgets().iter().map(|w| w.id).collect(),
         games,

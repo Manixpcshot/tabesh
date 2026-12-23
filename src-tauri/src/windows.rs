@@ -23,14 +23,21 @@ use windows_sys::Win32::System::Registry::{
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
+use windows_sys::Win32::Security::{
+    DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, TokenElevation,
+    TokenElevationType, TokenElevationTypeFull, TokenElevationTypeLimited, TokenPrimary,
+    TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
+    TOKEN_INFORMATION_CLASS, TOKEN_QUERY,
+};
 use windows_sys::Win32::System::Threading::{
-    GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    CreateProcessWithTokenW, GetCurrentProcess, GetSystemTimes, OpenProcess, OpenProcessToken,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
 };
 use windows_sys::Win32::UI::Shell::{
     SHQueryUserNotificationState, ShellExecuteW, QUNS_RUNNING_D3D_FULL_SCREEN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetForegroundWindow, GetShellWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
     SW_HIDE, SW_SHOWNORMAL,
 };
 
@@ -118,10 +125,162 @@ impl System for WinSystem {
 
 /// Starts a game through its launcher. On failure returns the shell error code.
 pub fn launch(plan: &LaunchPlan) -> Result<(), usize> {
+    // Games, launchers and web pages do not get Tabesh's rights. Where that
+    // cannot be done, or the program asks for them itself, the shell starts it.
+    if can_drop_rights() && launch_as_user(plan) {
+        return Ok(());
+    }
     match plan {
         LaunchPlan::Uri(uri) => shell_open(&wide(uri), None),
         LaunchPlan::StoreApp(id) => shell_open(&wide(format!(r"shell:AppsFolder\{id}")), None),
         LaunchPlan::Executable(path) => shell_open(&wide(path), path.parent()),
+    }
+}
+
+/// How this account's rights are split: see `TOKEN_ELEVATION_TYPE`.
+fn token_information<T: Default>(class: TOKEN_INFORMATION_CLASS) -> T {
+    let mut value = T::default();
+    // SAFETY: the token is closed again, and the buffer's size is given.
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) != 0 {
+            let mut size = 0;
+            GetTokenInformation(
+                token,
+                class,
+                std::ptr::addr_of_mut!(value).cast(),
+                std::mem::size_of::<T>() as u32,
+                &mut size,
+            );
+            CloseHandle(token);
+        }
+    }
+    value
+}
+
+/// Whether Tabesh runs as an administrator.
+pub fn is_elevated() -> bool {
+    token_information::<u32>(TokenElevation) != 0
+}
+
+/// An administrator's account, running without those rights for now.
+pub fn can_elevate() -> bool {
+    token_information::<i32>(TokenElevationType) == TokenElevationTypeLimited
+}
+
+/// Running with rights that the desktop does not have.
+fn can_drop_rights() -> bool {
+    token_information::<i32>(TokenElevationType) == TokenElevationTypeFull
+}
+
+/// Starts it with the desktop's (Explorer's) rights.
+fn launch_as_user(plan: &LaunchPlan) -> bool {
+    // The registry, not the environment, says where Windows is.
+    let explorer = || {
+        WinSystem
+            .registry(
+                Hive::LocalMachine,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                "SystemRoot",
+            )
+            .map(|root| format!(r"\"{root}\explorer.exe\""))
+    };
+    let (command, folder) = match plan {
+        LaunchPlan::Uri(uri) => (explorer().map(|e| format!("{e} \"{uri}\"")), None),
+        LaunchPlan::StoreApp(id) => (
+            explorer().map(|e| format!(r#"{e} "shell:AppsFolder\{id}""#)),
+            None,
+        ),
+        // Only a program can be started directly; Explorer opens the rest.
+        LaunchPlan::Executable(path)
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) =>
+        {
+            (Some(format!("\"{}\"", path.display())), path.parent())
+        }
+        LaunchPlan::Executable(path) => (
+            explorer().map(|e| format!("{e} \"{}\"", path.display())),
+            None,
+        ),
+    };
+    let Some(command) = command else {
+        return false;
+    };
+    let mut command = wide(command);
+    let folder = folder.map(wide);
+    // SAFETY: every handle is checked and closed, the strings are
+    // NUL-terminated (the command line may be written to), and the structures
+    // are plain data with their sizes given.
+    unsafe {
+        let mut shell = 0;
+        GetWindowThreadProcessId(GetShellWindow(), &mut shell);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, shell);
+        if process.is_null() {
+            return false;
+        }
+        let (mut token, mut copy) = (null_mut(), null_mut());
+        let copied = OpenProcessToken(process, TOKEN_DUPLICATE, &mut token) != 0
+            && DuplicateTokenEx(
+                token,
+                TOKEN_QUERY
+                    | TOKEN_DUPLICATE
+                    | TOKEN_ASSIGN_PRIMARY
+                    | TOKEN_ADJUST_DEFAULT
+                    | TOKEN_ADJUST_SESSIONID,
+                null(),
+                SecurityImpersonation,
+                TokenPrimary,
+                &mut copy,
+            ) != 0;
+        let mut started = false;
+        if copied {
+            let mut startup: STARTUPINFOW = std::mem::zeroed();
+            startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+            let mut information: PROCESS_INFORMATION = std::mem::zeroed();
+            started = CreateProcessWithTokenW(
+                copy,
+                0,
+                null(),
+                command.as_mut_ptr(),
+                0,
+                null(),
+                folder.as_ref().map_or(null(), |f| f.as_ptr()),
+                &startup,
+                &mut information,
+            ) != 0;
+            if started {
+                CloseHandle(information.hProcess);
+                CloseHandle(information.hThread);
+            }
+        }
+        for handle in [copy, token, process] {
+            if !handle.is_null() {
+                CloseHandle(handle);
+            }
+        }
+        started
+    }
+}
+
+/// Starts this program again as an administrator, with these arguments.
+pub fn relaunch_elevated(arguments: &[&str]) -> Result<(), usize> {
+    let program = std::env::current_exe().map_err(|_| 0usize)?;
+    let (program, parameters) = (wide(program), wide(arguments.join(" ")));
+    let verb = wide("runas");
+    // SAFETY: every pointer is null or a NUL-terminated string that outlives the call.
+    let result = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            verb.as_ptr(),
+            program.as_ptr(),
+            parameters.as_ptr(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    } as usize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(result)
     }
 }
 
