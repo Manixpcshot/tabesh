@@ -333,32 +333,71 @@ function deviceCard(device) {
   );
 }
 
-/** An addressable header: it cannot count its own lights, so the user does. */
-function headerCard({ device, zone, at }) {
-  const index = device.index;
-  const color = (value) => rgbDo("rgb_zone", { index, zone: at, color: value });
-  return lightCard(
+/** Lights everything (or one device) up again, whatever state it was in. */
+function reviveButton(index) {
+  return h(
+    "button",
     {
-      name: zone.name,
-      note: device.name,
-      light: zone.color ?? "#000000",
-      onColor: color,
-      onOff: () => color("#000000"),
+      type: "button",
+      className: "rgb-revive",
+      "aria-label": t("control.revive"),
+      onclick: () => rgbDo("rgb_revive", { index }),
     },
-    row(
-      t("control.leds"),
-      h("input", {
-        type: "number",
-        className: "leds",
-        min: zone.min,
-        max: zone.max,
-        value: zone.leds,
-        "aria-label": `${t("control.leds")} – ${zone.name}`,
-        onchange: (e) =>
-          rgbDo("rgb_resize", { index, zone: at, leds: Math.max(0, Math.round(Number(e.target.value)) || 0) }),
-      }),
-    ),
+    `💡 ${t("control.revive")}`,
   );
+}
+
+/** The motherboard's ARGB headers: one colour for all, then each by itself. */
+function headerCards(headers) {
+  const color = async (list, value) => {
+    for (const { device, at } of list) await rgbDo("rgb_zone", { index: device.index, zone: at, color: value });
+  };
+  const line = (header) => {
+    const { device, zone, at } = header;
+    const light = zone.color ?? "#000000";
+    return h(
+      "div",
+      { className: "rgb-header", style: `--light: ${light}` },
+      h("span", { className: "rgb-dot" }),
+      h("b", { dir: "auto", title: device.name }, zone.name),
+      colorInput(`${t("control.color")} – ${zone.name}`, light, (value) => color([header], value)),
+      h(
+        "label",
+        {},
+        h("input", {
+          type: "number",
+          className: "leds",
+          min: zone.min,
+          max: zone.max,
+          value: zone.leds,
+          "aria-label": `${t("control.leds")} – ${zone.name}`,
+          onchange: (e) =>
+            rgbDo("rgb_resize", {
+              index: device.index,
+              zone: at,
+              leds: Math.max(0, Math.round(Number(e.target.value)) || 0),
+            }),
+        }),
+        "LED",
+      ),
+      h("button", { type: "button", onclick: () => color([header], "#000000") }, t("control.off")),
+    );
+  };
+  return [
+    lightCard({
+      name: t("control.allFans"),
+      light: headers[0].zone.color ?? "#000000",
+      onColor: (value) => color(headers, value),
+      onOff: () => color(headers, "#000000"),
+    }),
+    h(
+      "article",
+      { className: "rgb-headers" },
+      h("h4", {}, t("control.headers")),
+      h("p", { className: "hint" }, t("control.headersHint")),
+      headers.map(line),
+    ),
+  ];
 }
 
 function allCards() {
@@ -371,6 +410,7 @@ function allCards() {
   // Effects any of the parts has, by name.
   const effects = [...new Set(devices.flatMap((d) => d.modes.map((m) => m.name)))];
   return [
+    reviveButton(null),
     lightCard(
       {
         name: t("control.all"),
@@ -432,8 +472,14 @@ function previewCard(part) {
 
 function partCards(part) {
   if (part === "all") return allCards();
-  const cards = [...(part === "case" ? rgbHeaders().map(headerCard) : []), ...devicesOf(part).map(deviceCard)];
-  return cards.length ? cards : [previewCard(part)];
+  const headers = part === "case" ? rgbHeaders() : [];
+  const own = devicesOf(part);
+  const cards = [...(headers.length ? headerCards(headers) : []), ...own.map(deviceCard)];
+  if (!cards.length) return [previewCard(part)];
+  // Whatever holds these lights: the device itself, or the headers' board.
+  const holder = own[0] ?? headers[0]?.device;
+  const same = new Set([...own, ...headers.map((header) => header.device)].map((d) => d.index));
+  return [...cards, reviveButton(same.size === 1 ? holder.index : null)];
 }
 
 function rgbPanel() {
@@ -499,7 +545,6 @@ function renderControl() {
       "div",
       { className: "rgb-title" },
       h("h2", {}, t("control.title")),
-      h("em", { className: "beta" }, t("control.beta")),
       h(
         "button",
         {

@@ -1450,21 +1450,6 @@ output {
 
 /* ---------- control ---------- */
 
-.beta {
-  color: #e8b923;
-  border: 1px solid #e8b92388;
-  border-radius: 6px;
-  padding: 0 5px;
-  font: 700 10px/16px "Rajdhani", "Vazirmatn", sans-serif;
-  letter-spacing: 0.08em;
-  vertical-align: middle;
-}
-:root[dir="rtl"] .beta {
-  letter-spacing: 0;
-}
-:root.light .beta {
-  color: #9a7400;
-}
 #control {
   overflow-y: auto;
   padding: 18px max(24px, (100% - 1240px) / 2) 32px;
@@ -1476,11 +1461,6 @@ output {
 }
 .rgb-title h2 {
   font-size: 19px;
-}
-.rgb-title .beta {
-  font-size: 13px;
-  line-height: 20px;
-  background: #e8b9231f;
 }
 .rgb-title button {
   margin-inline-start: auto;
@@ -1787,4 +1767,41 @@ output {
   border-radius: 99px;
   background: #07080dcc;
   font-size: 12px;
+}
+
+.rgb-headers {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-solid);
+}
+.rgb-headers h4 {
+  margin: 0;
+}
+.rgb-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.rgb-header b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rgb-header label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.rgb-header input.leds {
+  width: 66px;
+}
+button.rgb-revive {
+  border-color: #e8b92388;
+  font-weight: 700;
 }

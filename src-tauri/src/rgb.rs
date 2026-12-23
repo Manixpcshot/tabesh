@@ -64,6 +64,8 @@ fn view(index: u32, device: Device) -> DeviceView {
         .or_else(|| device.colors.first())
         .copied()
         .unwrap_or_default());
+    // In a mode with a colour of its own, the lights' list is out of date.
+    let shared = mode_color.copied().map(hex);
     // The lights are listed zone after zone.
     let mut first = 0;
     let zones = device
@@ -71,7 +73,7 @@ fn view(index: u32, device: Device) -> DeviceView {
         .iter()
         .map(|zone| {
             let color = (zone.leds > 0)
-                .then(|| device.colors.get(first).copied().map(hex))
+                .then(|| shared.clone().or_else(|| device.colors.get(first).copied().map(hex)))
                 .flatten();
             first += zone.leds as usize;
             ZoneView {
@@ -176,12 +178,29 @@ pub async fn rgb_start() -> Result<(), String> {
         for _ in 0..60 {
             thread::sleep(Duration::from_millis(500));
             if connect().and_then(|mut client| client.count()).is_ok() {
+                // Not worth failing the start over.
+                let _ = relight();
                 return Ok(());
             }
         }
         Err("rgb_start".into())
     })
     .await
+}
+
+/// Finding a motherboard, OpenRGB takes its ARGB headers over and, not knowing
+/// what is on them, leaves them dark. Gives them lights and an effect again.
+fn relight() -> io::Result<()> {
+    let mut client = connect()?;
+    for index in 0..client.count()? {
+        let device = client.device(index)?;
+        if client.wake(index, &device)? {
+            thread::sleep(Duration::from_millis(400));
+            let device = client.device(index)?;
+            client.revive(index, &device)?;
+        }
+    }
+    client.count().map(drop)
 }
 
 fn parse_color(text: &str) -> Result<Color, String> {
@@ -208,7 +227,12 @@ fn apply(
     };
     let mut unable = 0;
     for index in indices {
-        let device = client.device(index).map_err(failed)?;
+        let mut device = client.device(index).map_err(failed)?;
+        if client.wake(index, &device).map_err(failed)? {
+            // OpenRGB rebuilds the device before it can be read again.
+            thread::sleep(Duration::from_millis(400));
+            device = client.device(index).map_err(failed)?;
+        }
         if !change(&mut client, index, &device).map_err(failed)? {
             unable += 1;
         }
@@ -267,6 +291,17 @@ pub async fn rgb_mode(
     .await
 }
 
+/// Lights everything up again after something went dark.
+#[tauri::command]
+pub async fn rgb_revive(index: Option<u32>) -> Result<usize, String> {
+    blocking(move || {
+        apply(index, |client, index, device| {
+            client.revive(index, device)
+        })
+    })
+    .await
+}
+
 /// One zone of a device, leaving its other lights as they are.
 #[tauri::command]
 pub async fn rgb_zone(index: u32, zone: u32, color: String) -> Result<usize, String> {
@@ -279,18 +314,43 @@ pub async fn rgb_zone(index: u32, zone: u32, color: String) -> Result<usize, Str
     .await
 }
 
+/// Shows again what `before` was showing.
+fn restore(client: &mut Client<TcpStream>, index: u32, before: &Device) -> io::Result<()> {
+    let now = client.device(index)?;
+    // 1: each light has a colour of its own, as `view` reads it.
+    if before.modes.get(before.active).map(|m| m.color_mode) != Some(1) {
+        return client.set_mode(index, &now, before.active, None, None, None);
+    }
+    let mut first = 0;
+    for (zone, found) in (0..).zip(&before.zones) {
+        // A header that had no lights until now gets white ones.
+        let color = if found.leds > 0 {
+            before.colors.get(first).copied().unwrap_or_default()
+        } else {
+            [255; 3]
+        };
+        first += found.leds as usize;
+        client.set_zone_color(index, &now, zone, color)?;
+    }
+    Ok(())
+}
+
 /// The number of lights chained on an addressable header.
 #[tauri::command]
 pub async fn rgb_resize(index: u32, zone: u32, leds: u32) -> Result<usize, String> {
     blocking(move || {
-        apply(Some(index), |client, index, device| {
-            let Some(found) = device.zones.get(zone as usize) else {
-                return Ok(false);
-            };
-            client
-                .resize(index, zone, leds.clamp(found.min, found.max))
-                .map(|()| true)
-        })
+        let failed = |_| "rgb_failed".to_string();
+        let mut client = connect().map_err(failed)?;
+        let device = client.device(index).map_err(failed)?;
+        let found = device.zones.get(zone as usize).ok_or("rgb_failed")?;
+        client
+            .resize(index, zone, leds.clamp(found.min, found.max))
+            .map_err(failed)?;
+        thread::sleep(Duration::from_millis(400));
+        // Resizing leaves the board's headers dark until they are told again.
+        restore(&mut client, index, &device).map_err(failed)?;
+        client.count().map_err(failed)?;
+        Ok(0)
     })
     .await
 }
