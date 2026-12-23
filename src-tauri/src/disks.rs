@@ -7,8 +7,10 @@
 //! piece of shared memory. It ends with the launcher.
 
 use crate::windows::{self, wide};
+use crate::{http, updater};
 use serde::Serialize;
 use serde_json::Value;
+use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,12 +19,18 @@ use std::sync::atomic::{fence, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+use tabesh_core::update::parse_sha256;
 use tabesh_core::{Hive, System};
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Memory::*;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
 };
+
+/// The publisher's installer and its hash, as in the winget-pkgs manifest.
+const SETUP_URL: &str = "https://github.com/smartmontools/smartmontools/releases/download/RELEASE_7_5/smartmontools-7.5.win32-setup.exe";
+const SETUP_SHA256: &str =
+    "sha256:896337fcc253220614cf8cdbd5cf2321c5aa326a37a04160a672a281e6104c70";
 
 const BYTES: usize = 1 << 20;
 const WORDS: usize = BYTES / 4;
@@ -101,12 +109,21 @@ impl Table {
 /// Where the installer puts smartctl. Asked of the registry, which only an
 /// administrator can change, because the elevated reader runs what it finds.
 fn smartctl() -> Option<PathBuf> {
-    let folder = windows::WinSystem.registry(
-        Hive::LocalMachine,
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion",
-        "ProgramFilesDir",
-    )?;
-    Some(PathBuf::from(folder).join(r"smartmontools\bin\smartctl.exe")).filter(|path| path.is_file())
+    const WINDOWS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion";
+    const UNINSTALL: &str = r"Microsoft\Windows\CurrentVersion\Uninstall\smartmontools";
+    let read = |key: &str, value: &str| windows::WinSystem.registry(Hive::LocalMachine, key, value);
+    // An earlier installation may be anywhere; the installer is 32-bit, so
+    // Windows files its entry under WOW6432Node.
+    [
+        read(&format!(r"SOFTWARE\WOW6432Node\{UNINSTALL}"), "InstallLocation"),
+        read(&format!(r"SOFTWARE\{UNINSTALL}"), "InstallLocation"),
+        read(WINDOWS, "ProgramFilesDir").map(|folder| format!(r"{folder}\smartmontools")),
+        read(WINDOWS, "ProgramFilesDir (x86)").map(|folder| format!(r"{folder}\smartmontools")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|folder| PathBuf::from(folder.trim_matches('"')).join(r"bin\smartctl.exe"))
+    .find(|path| path.is_file())
 }
 
 /// smartctl's report. Its exit code flags the drive's state, so only the text
@@ -206,22 +223,52 @@ pub fn disks_view() -> View {
     }
 }
 
+/// Installs smartmontools with Windows' package manager and, where that does
+/// not work, with its publisher's installer.
 #[tauri::command]
 pub async fn disks_install() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
+        if smartctl().is_some() {
+            return Ok(());
+        }
         let done = Command::new("winget")
             .args(["install", "--id", "smartmontools.smartmontools", "--exact"])
-            .args(["--silent", "--accept-package-agreements"])
-            .arg("--accept-source-agreements")
+            // Without this a broken Microsoft Store source stops the install.
+            .args(["--source", "winget", "--silent"])
+            .args(["--accept-package-agreements", "--accept-source-agreements"])
             .status();
-        // winget also reports failure when the package is already there.
-        match (smartctl(), done) {
-            (Some(_), _) => Ok(()),
-            _ => Err("disks_install".to_string()),
+        if smartctl().is_some() {
+            return Ok(());
         }
+        let winget = match done {
+            Ok(status) => format!("winget 0x{:08X}", status.code().unwrap_or(-1)),
+            Err(_) => "no winget".to_string(),
+        };
+        download_and_install().map_err(|error| format!("disks_install:{winget}, {error}"))
     })
     .await
-    .map_err(|_| "disks_install".to_string())?
+    .map_err(|error| format!("disks_install:{error}"))?
+}
+
+fn download_and_install() -> Result<(), String> {
+    let file = http::get(SETUP_URL, 20 << 20, |_| {})?;
+    if updater::sha256(&file) != parse_sha256(SETUP_SHA256) {
+        return Err("the download was damaged".into());
+    }
+    let folder = std::env::temp_dir().join("Tabesh-smartmontools");
+    fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let setup = folder.join("smartmontools-setup.exe");
+    fs::write(&setup, file).map_err(|error| error.to_string())?;
+    windows::launch_elevated(&setup, "/S").map_err(|code| format!("launch {code}"))?;
+    for _ in 0..180 {
+        thread::sleep(Duration::from_secs(1));
+        if smartctl().is_some() {
+            // The rest of its files follow right behind.
+            thread::sleep(Duration::from_secs(3));
+            return Ok(());
+        }
+    }
+    Err("the installer did not finish".into())
 }
 
 /// Starts the reader; Windows asks the user first.

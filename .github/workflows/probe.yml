@@ -1,0 +1,14 @@
+name: Probe
+on: pull_request
+jobs:
+  smartmontools:
+    runs-on: windows-latest
+    steps:
+      - run: |
+          $url = "https://github.com/smartmontools/smartmontools/releases/download/RELEASE_7_5/smartmontools-7.5.win32-setup.exe"
+          Invoke-WebRequest $url -OutFile setup.exe
+          $p = Start-Process .\setup.exe /S -Wait -PassThru
+          Start-Sleep 10
+          $found = Test-Path "$env:ProgramFiles\smartmontools\bin\smartctl.exe"
+          $w = if (Get-Command winget -ErrorAction SilentlyContinue) { winget --version } else { "none" }
+          echo "::notice::hash=$((Get-FileHash setup.exe).Hash) exit=$($p.ExitCode) found=$found winget=$w"
