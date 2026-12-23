@@ -2103,3 +2103,13 @@ button.fx-more {
 .drive td {
   padding: 2px 0;
 }
+.sample {
+  position: relative;
+}
+.sample img {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 6px;
+  width: 22px;
+  height: 22px;
+}

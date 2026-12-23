@@ -66,6 +66,8 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - **Drives**: temperature, health and SMART readings of every drive, read with
   [smartmontools](https://www.smartmontools.org) (GPL-2.0). Tabesh can install it with
   `winget`; reading needs administrator rights, so Windows asks once per session.
+- **Themes**: each colour theme has its own app icon, shown in the window, the taskbar and the
+  logo. The program file and its shortcuts keep the Tabesh sun.
 - **Library**: pin favourite games and sort by name, most played or recently played.
 - **Settings**: start with Windows (optionally minimised), come back after a game, and save,
   restore or reset your settings.
