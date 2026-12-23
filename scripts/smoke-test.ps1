@@ -600,6 +600,14 @@ try {
         -not (Get-ItemProperty $run -ErrorAction SilentlyContinue).Tabesh
     }
 
+    # The Controllers page. The runner has no controller; listing the PC's
+    # devices must still come to an end.
+    Invoke-Button 'Controllers'
+    Wait-Until 'the controllers are looked for' {
+        Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'No controller connected' }
+    }
+    Save-Screenshot 'controllers'
+
     # The Control page, against a stand-in for OpenRGB's server.
     $rgbLog = "$work\openrgb.log"
     $fake = Start-Process python -PassThru -NoNewWindow -ArgumentList "`"$PSScriptRoot\fake-openrgb.py`"", "`"$rgbLog`""

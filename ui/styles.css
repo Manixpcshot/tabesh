@@ -2503,3 +2503,203 @@ button.stat-tile:hover {
   background: var(--panel-solid);
   color: var(--text);
 }
+
+/* The Controllers page and its tab in Stats. */
+#pads > .segmented {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+#pads > .tool-card {
+  margin-top: 14px;
+}
+.pad-hero header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pad-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.pad-stage {
+  display: flex;
+  justify-content: center;
+}
+.pad-drawing {
+  width: 100%;
+  max-width: 480px;
+  filter: drop-shadow(0 18px 24px #0006);
+}
+.pad-drawing .body {
+  fill: color-mix(in srgb, var(--ui-accent) 10%, var(--raised));
+  stroke: color-mix(in srgb, var(--ui-accent) 55%, var(--line));
+  stroke-width: 2;
+}
+.pad-drawing .well {
+  fill: #0003;
+  stroke: var(--line);
+}
+.pad-drawing .key {
+  fill: color-mix(in srgb, var(--text) 14%, var(--raised));
+  stroke: color-mix(in srgb, var(--text) 30%, transparent);
+  transition: fill 0.06s;
+}
+.pad-drawing .key.on {
+  fill: var(--ui-accent);
+  stroke: #fff;
+}
+.pad-drawing .pull {
+  fill: var(--ui-accent);
+  opacity: 0.8;
+}
+.pad-drawing text {
+  fill: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+.pad-drawing text.readout {
+  fill: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.pad-drawing:not([data-kind="xbox"]) .label.cross {
+  fill: #7cb2ff;
+}
+.pad-drawing:not([data-kind="xbox"]) .label.circle {
+  fill: #ff7b7b;
+}
+.pad-drawing:not([data-kind="xbox"]) .label.square {
+  fill: #e79bd0;
+}
+.pad-drawing:not([data-kind="xbox"]) .label.triangle {
+  fill: #5fd6b4;
+}
+.pad-empty {
+  text-align: center;
+}
+.pad-empty .pad-drawing {
+  max-width: 340px;
+  opacity: 0.6;
+}
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+  font-weight: 700;
+  --tone: #8b92ab;
+}
+.verdict b {
+  color: var(--tone);
+}
+.verdict[data-level="genuine"] {
+  --tone: #3ed598;
+}
+.verdict[data-level="clone"] {
+  --tone: #ff5d63;
+}
+.verdict[data-level="brand"] {
+  --tone: #4da3ff;
+}
+.verdict[data-level="generic"] {
+  --tone: #f0b64a;
+}
+.pad-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pad-facts dt {
+  color: var(--muted);
+}
+.pad-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px dashed var(--ui-accent);
+  border-radius: 12px;
+}
+.pad-map {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.pad-map button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pad-map button[aria-pressed="true"] {
+  border-color: var(--ui-accent);
+}
+.pad-sticks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px;
+}
+.pad-sticks > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pad-sticks label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pad-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.pad-totals > div {
+  align-items: center;
+}
+.pad-totals b {
+  font: 700 30px/1.2 "Rajdhani", sans-serif;
+}
+.notes {
+  margin: 0;
+  padding: 6px 0;
+  padding-inline-start: 20px;
+}
+#update .notes {
+  max-height: 180px;
+  overflow-y: auto;
+}
+@media (max-width: 1080px) {
+  .pad-split {
+    grid-template-columns: 1fr;
+  }
+  nav button {
+    padding-inline: 6px;
+  }
+}
+.pad-drawing .key.on + .label {
+  fill: #fff !important;
+}
+nav button {
+  white-space: nowrap;
+}
+@media (max-width: 1000px) {
+  nav button .glyph {
+    display: none;
+  }
+}

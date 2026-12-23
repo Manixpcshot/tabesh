@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: tabesh-windows
@@ -49,5 +50,5 @@ jobs:
             gh release upload "$TAG" "${files[@]}" --clobber
           else
             gh release create "$TAG" "${files[@]}" \
-              --target "$GITHUB_SHA" --title "Tabesh ${TAG#v}" --generate-notes
+              --target "$GITHUB_SHA" --title "Tabesh ${TAG#v}" --notes-file RELEASE_NOTES.md
           fi

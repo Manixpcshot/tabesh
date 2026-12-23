@@ -11,6 +11,12 @@ The owner wants every finished change to ship. Once CI is green on the pull requ
 
 Do not merge if CI fails; report it instead.
 
+## Release notes
+
+`RELEASE_NOTES.md` is shown inside the app when it offers an update and on the About
+page. Rewrite it in every change that ships: what is new for the user, in plain words,
+under `## What's new` (English) and `## تازه‌ها` (Persian), one `- ` line per item.
+
 ## Versions
 
 Releases count up one patch at a time (`0.3.x`, from the workflow run number). Do not
