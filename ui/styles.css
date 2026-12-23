@@ -1343,7 +1343,7 @@ output {
 }
 #control {
   overflow-y: auto;
-  padding: 18px max(28px, (100vw - 1100px) / 2) 32px;
+  padding: 18px max(24px, (100% - 1240px) / 2) 32px;
 }
 .rgb-title {
   display: flex;
@@ -1363,22 +1363,71 @@ output {
 }
 .rgb-setup {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: 640px;
-  margin-top: 18px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 45%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--ui-accent) 10%, transparent);
 }
-.rgb-grid {
+.rgb-setup div {
+  flex: 1 1 320px;
+}
+.rgb-setup p {
+  font-size: 12px;
+}
+.rgb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0;
+}
+.rgb-tabs button {
+  border-radius: 999px;
+  padding-inline: 16px;
+}
+.rgb-tabs button[aria-pressed="true"] {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 24%, transparent);
+  font-weight: 700;
+}
+.rgb-tabs small {
+  margin-inline-start: 7px;
+  color: var(--muted);
+}
+.rgb-stage {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
   align-items: start;
-  gap: 14px;
-  margin-top: 14px;
+  gap: 18px;
+}
+@media (max-width: 920px) {
+  .rgb-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rgb-case {
+    justify-self: center;
+    width: min(100%, 600px);
+  }
+}
+.rgb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rgb-panel h3 {
+  font-size: 17px;
+}
+.rgb-panel h4 {
+  margin-top: 4px;
 }
 .rgb-card {
   padding: 14px 16px;
   border: 1px solid var(--line);
+  border-top: 2px solid var(--light);
   border-radius: 14px;
   background: var(--panel-solid);
 }
@@ -1391,6 +1440,10 @@ output {
   color: var(--muted);
   font-size: 12px;
 }
+.rgb-card .row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 .rgb-card .swatches {
   margin-top: 10px;
 }
@@ -1402,15 +1455,29 @@ output {
 }
 .rgb-dot {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
   background: var(--light);
-  box-shadow: 0 0 12px 2px var(--light);
+  box-shadow: 0 0 10px 2px var(--light);
+}
+.rgb-found {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rgb-found button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: start;
+}
+.rgb-found small {
+  margin-inline-start: auto;
+  color: var(--muted);
 }
 .rgb-help {
-  max-width: 720px;
-  margin-top: 22px;
+  margin-top: 18px;
   color: var(--muted);
   font-size: 13px;
 }
@@ -1419,5 +1486,175 @@ output {
   color: var(--text);
 }
 .rgb-help p {
+  max-width: 720px;
   margin-top: 8px;
+}
+
+/* The drawing of the case. It is a dark machine in either theme. */
+.rgb-case {
+  margin: 0;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: radial-gradient(120% 90% at 50% 10%, #1a1f33, #090a11 75%);
+}
+.rgb-case svg {
+  display: block;
+  direction: ltr;
+  width: 100%;
+  height: auto;
+}
+.rgb-case figcaption {
+  margin-top: 8px;
+  color: #8d93ad;
+  font-size: 12px;
+  text-align: center;
+}
+.rgb-case .shell {
+  fill: #1b1e2b;
+  stroke: #3b415c;
+  stroke-width: 2;
+}
+.rgb-case .inside {
+  fill: #0c0d15;
+}
+.rgb-case .foot,
+.rgb-case .shroud {
+  fill: #171a26;
+  stroke: #2f344a;
+}
+.rgb-case .vent,
+.rgb-case .fins {
+  fill: none;
+  stroke: #30354c;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.rgb-case .pcb {
+  fill: #10131f;
+  stroke: #2b3148;
+}
+.rgb-case .trace {
+  fill: none;
+  stroke: #232941;
+  stroke-width: 2;
+}
+.rgb-case .metal,
+.rgb-case .body,
+.rgb-case .frame {
+  fill: #1d2130;
+  stroke: #3a405c;
+}
+.rgb-case .hole {
+  fill: #07080d;
+}
+.rgb-case .hub {
+  fill: #252a3d;
+  stroke: #454c6d;
+}
+.rgb-case .blades {
+  fill: #c9d2ff24;
+}
+.rgb-case .brand-art {
+  fill: #59607f;
+  font: 700 26px "Rajdhani", sans-serif;
+  letter-spacing: 0.45em;
+  text-anchor: middle;
+}
+.rgb-case .glass {
+  fill: #ffffff06;
+  pointer-events: none;
+}
+.rgb-case .area {
+  fill: transparent;
+  stroke: transparent;
+}
+.rgb-case .outline:not(.area, .metal, .pcb) {
+  fill: transparent;
+  stroke: transparent;
+}
+.rgb-case .part {
+  cursor: pointer;
+  outline: none;
+}
+.rgb-case .part:is(:hover, :focus-visible) .outline {
+  stroke: #8f9bd0;
+}
+.rgb-case .part.selected .outline {
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-dasharray: 7 5;
+}
+.rgb-case .lit {
+  fill: #2c3148;
+  transition: fill 0.3s;
+}
+.rgb-case .glow {
+  fill: none;
+  stroke: #2c3148;
+  stroke-width: 5;
+  transition: stroke 0.3s;
+}
+.rgb-case .on .lit {
+  fill: var(--light);
+  filter: drop-shadow(0 0 5px var(--light));
+}
+.rgb-case .on .glow {
+  stroke: var(--light);
+  filter: drop-shadow(0 0 7px var(--light));
+}
+.rgb-case .on .blades {
+  fill: color-mix(in srgb, var(--light) 30%, transparent);
+}
+.rgb-case .blades {
+  animation: spin 2.4s linear infinite;
+}
+.rgb-case .fx-rainbow {
+  animation: hue 4s linear infinite;
+}
+.rgb-case .fx-pulse :is(.lit, .glow) {
+  animation: pulse 2.2s ease-in-out infinite;
+}
+.rgb-case .tag rect {
+  fill: #0b0d16e6;
+  stroke: #454c6d;
+}
+.rgb-case .tag text {
+  fill: #e6e9f5;
+  font: 600 12px "Vazirmatn", "Segoe UI", sans-serif;
+  text-anchor: middle;
+}
+.rgb-case .selected .tag rect {
+  fill: #e6e9f5;
+}
+.rgb-case .selected .tag text {
+  fill: #0b0d16;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes hue {
+  to {
+    filter: hue-rotate(360deg);
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rgb-case * {
+    animation: none !important;
+  }
+}
+/* Mixed Persian and Latin names keep their order. */
+.rgb-tabs small {
+  display: inline-block;
+  unicode-bidi: isolate;
+}
+[dir="rtl"] .rgb-case .tag text {
+  direction: rtl;
 }

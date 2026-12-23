@@ -17,6 +17,7 @@ const PROTOCOL_VERSION: u32 = 40;
 const CLIENT_NAME: u32 = 50;
 const RESIZE_ZONE: u32 = 1000;
 const UPDATE_LEDS: u32 = 1050;
+const UPDATE_ZONE_LEDS: u32 = 1051;
 const UPDATE_MODE: u32 = 1101;
 
 const HAS_SPEED: u32 = 1 << 0;
@@ -175,13 +176,7 @@ impl<S: Read + Write> Client<S> {
                 .iter()
                 .position(|m| m.name.eq_ignore_ascii_case(name) && m.flags & flag != 0)
         };
-        let per_led = named("Direct", PER_LED)
-            .or_else(|| named("Static", PER_LED))
-            .or_else(|| device.modes.iter().position(|m| m.flags & PER_LED != 0));
-        if let Some(at) = per_led {
-            let mut mode = device.modes[at].clone();
-            mode.color_mode = COLORS_PER_LED;
-            self.update_mode(index, at, &mode)?;
+        if self.light_by_light(index, device)? {
             self.update_leds(index, &vec![color; device.colors.len()])?;
             return Ok(true);
         }
@@ -191,6 +186,50 @@ impl<S: Read + Write> Client<S> {
             return Ok(false);
         };
         self.set_mode(index, device, at, Some(color), None, None)?;
+        Ok(true)
+    }
+
+    /// Lights one zone, such as an addressable header, and leaves the others.
+    /// `false` if the device cannot light its lights one by one.
+    pub fn set_zone_color(
+        &mut self,
+        index: u32,
+        device: &Device,
+        zone: u32,
+        color: Color,
+    ) -> io::Result<bool> {
+        let Some(found) = device.zones.get(zone as usize) else {
+            return Ok(false);
+        };
+        if !self.light_by_light(index, device)? {
+            return Ok(false);
+        }
+        let count = u16::try_from(found.leds).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let mut data = Vec::new();
+        data.extend((10 + 4 * u32::from(count)).to_le_bytes());
+        data.extend(zone.to_le_bytes());
+        put_colors(&mut data, &vec![color; count.into()]);
+        self.send(index, UPDATE_ZONE_LEDS, &data)?;
+        Ok(true)
+    }
+
+    /// Switches to the mode in which each light takes its own colour, if any.
+    fn light_by_light(&mut self, index: u32, device: &Device) -> io::Result<bool> {
+        let named = |name: &str| {
+            device
+                .modes
+                .iter()
+                .position(|m| m.name.eq_ignore_ascii_case(name) && m.flags & PER_LED != 0)
+        };
+        let Some(at) = named("Direct")
+            .or_else(|| named("Static"))
+            .or_else(|| device.modes.iter().position(|m| m.flags & PER_LED != 0))
+        else {
+            return Ok(false);
+        };
+        let mut mode = device.modes[at].clone();
+        mode.color_mode = COLORS_PER_LED;
+        self.update_mode(index, at, &mode)?;
         Ok(true)
     }
 
@@ -533,6 +572,20 @@ mod tests {
         assert_eq!(*id, UPDATE_LEDS);
         assert_eq!(data.len(), 6 + 19 * 4);
         assert_eq!(data[..10], [82, 0, 0, 0, 19, 0, 1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn colours_one_zone() {
+        let device = parse(BOARD).unwrap();
+        let mut client = client(Vec::new());
+        assert!(client.set_zone_color(0, &device, 1, [1, 2, 3]).unwrap());
+        assert!(!client.set_zone_color(0, &device, 7, [1, 2, 3]).unwrap());
+        let packets = sent(&client);
+        let ids: Vec<u32> = packets.iter().map(|p| p.0).collect();
+        assert_eq!(ids, [UPDATE_MODE, UPDATE_ZONE_LEDS]);
+        let data = &packets[1].1;
+        assert_eq!(data.len(), 10 + 18 * 4);
+        assert_eq!(data[..14], [82, 0, 0, 0, 1, 0, 0, 0, 18, 0, 1, 2, 3, 0]);
     }
 
     #[test]
