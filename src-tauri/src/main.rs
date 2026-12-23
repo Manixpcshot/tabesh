@@ -12,6 +12,7 @@ mod disks;
 mod fps;
 mod helper;
 mod http;
+mod icon;
 mod menu;
 mod monitor;
 mod overlay;
@@ -147,6 +148,7 @@ fn main() {
             disks::disks_view,
             disks::disks_install,
             disks::disks_read,
+            icon::set_app_icon,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")

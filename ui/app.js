@@ -120,6 +120,32 @@ function themeColors(preferences) {
   return [background, panel, line, preferences.accent];
 }
 
+const iconOf = (preferences) =>
+  themeIcon(preferences.theme, preferences.custom_background, preferences.accent);
+
+let shownIcon = "";
+
+/** Puts the theme's icon on the window, its taskbar button and the logo. */
+async function applyIcon(preferences) {
+  const source = iconOf(preferences);
+  if (source === shownIcon) return;
+  shownIcon = source;
+  for (const image of document.querySelectorAll("img.app-icon")) image.src = source;
+  const drawing = new Image();
+  drawing.src = source;
+  await drawing.decode();
+  const png = (size) => {
+    const canvas = h("canvas", { width: size, height: size });
+    const context = canvas.getContext("2d");
+    context.imageSmoothingQuality = "high";
+    context.drawImage(drawing, 0, 0, size, size);
+    return Array.from(atob(canvas.toDataURL("image/png").split(",")[1]), (c) => c.charCodeAt(0));
+  };
+  // A colour may have changed again while this one was being drawn.
+  if (source !== shownIcon) return;
+  await invoke("set_app_icon", { small: png(32), big: png(64) }).catch(() => {});
+}
+
 /** Colours, background and shapes of the whole window. */
 function applyTheme(preferences) {
   const root = document.documentElement;
@@ -135,6 +161,7 @@ function applyTheme(preferences) {
   root.style.setProperty("--wallpaper", picture ? `url("${picture}")` : "none");
   root.style.setProperty("--wallpaper-dim", picture ? `${preferences.wallpaper_dim}%` : "0%");
   for (const page of document.querySelectorAll(".page")) page.style.zoom = preferences.zoom / 100;
+  applyIcon(preferences);
 }
 
 const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
@@ -802,7 +829,14 @@ function themeCard(name, [background, panel, line, accent], preferences, onpick)
       style: `--t-bg: ${background}; --t-panel: ${panel}; --t-line: ${line}; --t-accent: ${accent}`,
       onclick: onpick,
     },
-    h("span", { className: "sample" }, h("i", {}), h("i", {}), h("i", {})),
+    h(
+      "span",
+      { className: "sample" },
+      h("i", {}),
+      h("i", {}),
+      h("i", {}),
+      h("img", { src: themeIcon(name, background, accent), alt: "" }),
+    ),
     h("span", {}, t(`theme.${name}`)),
   );
 }
@@ -1790,7 +1824,7 @@ function aboutSection() {
     h(
       "div",
       { className: "identity" },
-      h("img", { src: "assets/logo.png", alt: "" }),
+      h("img", { className: "app-icon", src: iconOf(state.snapshot.preferences), alt: "" }),
       h(
         "div",
         {},
