@@ -56,7 +56,7 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   Switching a game's cheats off removes everything Tabesh added.
 - **Control (beta)**: colours and effects for the motherboard (and the case fans on its ARGB
   headers), memory, graphics card and coolers, through [OpenRGB](https://openrgb.org)
-  (GPL-2.0). Tabesh can install it with `winget`, along with the PawnIO driver, and starts its
+  (GPL-2.0). A 2D drawing of the case previews the colours; click a part to set it. Tabesh can install it with `winget`, along with the PawnIO driver, and starts its
   local server when asked (Windows asks for permission). Lights only, not fan speed; fans that
   only have a remote or button cannot be controlled.
 - **Overlay in true full screen**: the first time an overlay is on, Tabesh installs RivaTuner

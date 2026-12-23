@@ -46,6 +46,12 @@ struct ZoneView {
     leds: u32,
     min: u32,
     max: u32,
+    /// Of its first light, if it has any.
+    color: Option<String>,
+}
+
+fn hex([r, g, b]: Color) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
 }
 
 fn view(index: u32, device: Device) -> DeviceView {
@@ -54,10 +60,29 @@ fn view(index: u32, device: Device) -> DeviceView {
         .get(device.active)
         .filter(|mode| mode.color_mode == 2)
         .and_then(|mode| mode.colors.first());
-    let [r, g, b] = mode_color
+    let color = hex(mode_color
         .or_else(|| device.colors.first())
         .copied()
-        .unwrap_or_default();
+        .unwrap_or_default());
+    // The lights are listed zone after zone.
+    let mut first = 0;
+    let zones = device
+        .zones
+        .iter()
+        .map(|zone| {
+            let color = (zone.leds > 0)
+                .then(|| device.colors.get(first).copied().map(hex))
+                .flatten();
+            first += zone.leds as usize;
+            ZoneView {
+                name: zone.name.clone(),
+                leds: zone.leds,
+                min: zone.min,
+                max: zone.max,
+                color,
+            }
+        })
+        .collect();
     let mode = |mode: &Mode| ModeView {
         name: mode.name.clone(),
         takes_color: mode.takes_color(),
@@ -67,19 +92,10 @@ fn view(index: u32, device: Device) -> DeviceView {
     DeviceView {
         index,
         kind: kind_name(device.kind),
-        color: format!("#{r:02x}{g:02x}{b:02x}"),
+        color,
         active: device.active,
         modes: device.modes.iter().map(mode).collect(),
-        zones: device
-            .zones
-            .into_iter()
-            .map(|zone| ZoneView {
-                name: zone.name,
-                leds: zone.leds,
-                min: zone.min,
-                max: zone.max,
-            })
-            .collect(),
+        zones,
         name: device.name,
         vendor: device.vendor,
     }
@@ -246,6 +262,18 @@ pub async fn rgb_mode(
             client
                 .set_mode(index, device, at, color, brightness, speed)
                 .map(|()| true)
+        })
+    })
+    .await
+}
+
+/// One zone of a device, leaving its other lights as they are.
+#[tauri::command]
+pub async fn rgb_zone(index: u32, zone: u32, color: String) -> Result<usize, String> {
+    let color = parse_color(&color)?;
+    blocking(move || {
+        apply(Some(index), |client, index, device| {
+            client.set_zone_color(index, device, zone, color)
         })
     })
     .await

@@ -601,6 +601,14 @@ try {
             $sent = Get-Content $rgbLog -ErrorAction SilentlyContinue
             ($sent -match '^1101 0 ') -and ($sent -match '^1101 1 ')
         }
+        # One ARGB header on its own.
+        Invoke-Button 'Case fans'
+        Invoke-Button '#00ff44'
+        Wait-Until 'the header is coloured' {
+            (Get-Content $rgbLog -ErrorAction SilentlyContinue) -match '^1051 0 '
+        }
+        Start-Sleep 1
+        Save-Screenshot 'control-fans'
     }
     finally {
         Stop-Process $fake -Force -ErrorAction SilentlyContinue
