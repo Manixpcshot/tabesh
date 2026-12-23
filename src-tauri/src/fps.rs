@@ -39,6 +39,48 @@ fn processes() -> MutexGuard<'static, HashMap<u32, Process>> {
     PROCESSES.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Frames being kept for a benchmark: the process, and its presents by
+/// swapchain.
+struct Recording {
+    pid: u32,
+    chains: HashMap<u64, Vec<i64>>,
+    count: usize,
+}
+
+static RECORDING: Mutex<Option<Recording>> = Mutex::new(None);
+/// The kernel's presents, among the swapchains.
+const KERNEL_CHAIN: u64 = u64::MAX;
+/// About an hour at 300 FPS.
+const MOST: usize = 1_000_000;
+
+fn recording_now() -> MutexGuard<'static, Option<Recording>> {
+    RECORDING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn record(pid: u32) {
+    *recording_now() = Some(Recording {
+        pid,
+        chains: HashMap::new(),
+        count: 0,
+    });
+}
+
+/// The process being recorded.
+pub fn recording() -> Option<u32> {
+    recording_now().as_ref().map(|r| r.pid)
+}
+
+/// Ends the recording and hands over the presents of the game's main picture.
+pub fn finish() -> Option<Vec<i64>> {
+    let mut chains = recording_now().take()?.chains;
+    let kernel = chains.remove(&KERNEL_CHAIN);
+    chains
+        .into_values()
+        .max_by_key(Vec::len)
+        .filter(|presents| presents.len() > 1)
+        .or(kernel)
+}
+
 /// Chooses whose frames are counted.
 pub fn watch(pids: &[u32]) {
     let mut processes = processes();
@@ -79,6 +121,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         return;
     };
     let now = header.TimeStamp;
+    let mut key = KERNEL_CHAIN;
     let presents = if kernel {
         &mut process.kernel
     } else {
@@ -103,6 +146,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         process
             .runtime
             .retain(|_, presents| presents.back().is_some_and(|&last| now - last <= WINDOW));
+        key = chain;
         process.runtime.entry(chain).or_default()
     };
     presents.push_back(now);
@@ -110,6 +154,12 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         presents.pop_front();
     }
     process.seen = Some(Instant::now());
+    if let Some(recording) = recording_now().as_mut() {
+        if recording.pid == header.ProcessId && recording.count < MOST {
+            recording.chains.entry(key).or_default().push(now);
+            recording.count += 1;
+        }
+    }
 }
 
 /// `EVENT_TRACE_PROPERTIES` followed by room for the session name.

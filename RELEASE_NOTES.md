@@ -5,6 +5,7 @@
 - Temperature warning: a Windows notification when the processor or graphics card stays too hot (off until you choose a limit in Settings).
 - Lights: save the current lighting as a profile, and let a game switch to one while it runs.
 - Cleaner: browser caches can be cleared (passwords and history stay).
+- Benchmark: press Ctrl+Shift+B in a game to record every frame, then see the averages and a frame-time graph on the Stats page (CSV included).
 
 ## تازه‌ها
 - کتابخانه: بازی‌های Steam، Epic، GOG، Ubisoft، EA و Xbox خودشان اضافه می‌شوند (در تنظیمات ← بازی‌ها می‌شود خاموشش کرد).
@@ -13,3 +14,4 @@
 - هشدار دما: وقتی پردازنده یا کارت گرافیک مدتی زیادی داغ بماند، ویندوز خبر می‌دهد (تا در تنظیمات حدی انتخاب نکنید خاموش است).
 - نورپردازی: نور فعلی را به‌صورت پروفایل ذخیره کنید و بگذارید هر بازی هنگام اجرا پروفایل خودش را بیاورد.
 - پاک‌سازی: حافظهٔ موقت مرورگرها پاک می‌شود (رمزها و تاریخچه می‌مانند).
+- بنچمارک: در بازی Ctrl+Shift+B بزنید تا همهٔ فریم‌ها ثبت شوند، سپس میانگین‌ها و نمودار زمان فریم را در صفحهٔ آمار ببینید (همراه CSV).

@@ -16,6 +16,7 @@ const PATHS = {
   drives: "M4 5h16l1 9v5H3v-5ZM3 14h18M7 17h.01M11 17h.01",
   power: "M13 2 4 14h7l-1 8 9-12h-7Z",
   system: "M3 4h18v13H3zM9 21h6M12 17v4",
+  bench: "M3 12h4l2-7 4 14 2-7h6",
   shield: "M12 3l8 3v6c0 4.5-3.2 7.700-8 9-4.800-1.3-8-4.500-8-9V6ZM8.5 12l2.5 2.5 4.500-5",
 };
 

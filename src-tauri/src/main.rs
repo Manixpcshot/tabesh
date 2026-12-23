@@ -6,6 +6,7 @@ compile_error!("Tabesh is a Windows application. `tabesh-core` is the portable p
 
 mod admin;
 mod backup;
+mod benchmark;
 mod cheats;
 mod clean;
 mod commands;
@@ -86,6 +87,7 @@ fn main() {
             // Before anything looks for running games.
             library::rescan(&shared);
             tray::spawn(app.handle().clone(), shared.clone());
+            benchmark::set_folder(app.path().app_config_dir()?.join("benchmarks"));
             cheats::refresh_installed(&shared);
             monitor::spawn(app.handle().clone(), shared.clone());
             sensors::spawn(shared.clone());
@@ -134,6 +136,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
             library::add_game,
+            benchmark::benchmarks,
+            benchmark::benchmark_delete,
+            benchmark::benchmark_folder,
             rgb::rgb_profiles,
             rgb::rgb_profile_save,
             rgb::rgb_profile_apply,

@@ -68,6 +68,54 @@ pub fn main_chain(chains: &HashMap<u64, VecDeque<i64>>) -> Option<u64> {
         .map(|(_, chain)| chain)
 }
 
+/// What a recorded run of frames amounts to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summary {
+    pub frames: u32,
+    pub seconds: f32,
+    pub average: f32,
+    /// The rates of the slowest 1% and 0.1% of frames.
+    pub low: f32,
+    pub lowest: f32,
+    /// The longest frame, in milliseconds.
+    pub worst: f32,
+    /// Frame times in milliseconds for a graph: the longest of each stretch,
+    /// so that no stutter is averaged away.
+    pub graph: Vec<f32>,
+}
+
+/// Points in a summary's graph.
+const POINTS: usize = 600;
+
+pub fn summary(presents: &[i64]) -> Option<Summary> {
+    let span = presents.last()? - presents.first()?;
+    let times: Vec<i64> = presents.windows(2).map(|p| p[1] - p[0]).collect();
+    if span <= 0 || times.is_empty() {
+        return None;
+    }
+    let mut sorted = times.clone();
+    sorted.sort_unstable();
+    let average = times.len() as f32 * SECOND as f32 / span as f32;
+    let slow = |thousandths: usize| {
+        let time = sorted[(sorted.len() - 1) * thousandths / 1000].max(1);
+        (SECOND as f32 / time as f32).min(average)
+    };
+    let millis = |time: i64| time as f32 / 10_000.0;
+    let stretch = times.len().div_ceil(POINTS);
+    Some(Summary {
+        frames: times.len() as u32,
+        seconds: span as f32 / SECOND as f32,
+        average,
+        low: slow(990),
+        lowest: slow(999),
+        worst: millis(*sorted.last()?),
+        graph: times
+            .chunks(stretch)
+            .filter_map(|chunk| chunk.iter().max().map(|&time| millis(time)))
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +162,24 @@ mod tests {
         chains.insert(2, every(1_000_000, 8 * SECOND));
         chains.insert(3, every(100_000, 8 * SECOND));
         assert_eq!(main_chain(&chains), Some(3));
+    }
+
+    #[test]
+    fn sums_up_a_run() {
+        assert_eq!(summary(&[5]), None);
+        // 10 ms frames with one of 100 ms.
+        let mut time = 0;
+        let run: Vec<i64> = (0..2001)
+            .map(|i| {
+                time += if i == 700 { 1_000_000 } else { 100_000 };
+                time
+            })
+            .collect();
+        let found = summary(&run).unwrap();
+        assert_eq!(found.frames, 2000);
+        assert_eq!((found.low.round(), found.worst), (found.average.round(), 100.0));
+        assert_eq!(found.graph.len(), 500);
+        assert_eq!(found.graph.iter().filter(|&&ms| ms == 100.0).count(), 1);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Background thread that keeps install and running status up to date.
 
+use crate::benchmark;
 use crate::clean;
 use crate::library;
 use crate::rgb;
@@ -54,6 +55,7 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
             }
             clean::automatic(&shared, started);
             rgb::follow(&shared);
+            benchmark::watch(&shared);
             let preferences = shared.preferences();
             heat.check(preferences.temp_alert, preferences.language == "fa");
             tick = tick.wrapping_add(1);
