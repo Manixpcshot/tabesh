@@ -136,11 +136,33 @@ pub fn parse_sony(dualsense: bool, report: &[u8], bluetooth: bool) -> Option<Inp
         battery: None,
     };
     if full {
-        // Tenths of a full battery, in the low half of one byte.
-        input.battery = byte(if dualsense { 52 } else { 29 })
-            .map(|b| (b & 0x0F).min(10) * 10);
+        input.battery =
+            byte(if dualsense { 52 } else { 29 }).and_then(|status| battery(dualsense, status));
     }
     Some(input)
+}
+
+/// Percent left from a Sony controller's status byte, `None` while it reports a
+/// charging fault. The low half counts tenths, so each step stands for its
+/// middle; the meanings follow Linux's `hid-playstation`.
+fn battery(dualsense: bool, status: u8) -> Option<u8> {
+    let (level, high) = (status & 0x0F, status >> 4);
+    let tenths = (level * 10 + 5).min(100);
+    if dualsense {
+        // Discharging, charging, full; the rest are faults.
+        return match high {
+            0 | 1 => Some(tenths),
+            2 => Some(100),
+            _ => None,
+        };
+    }
+    let cable = high & 1 != 0;
+    match level {
+        0..=9 => Some(tenths),
+        10 | 11 => Some(100),
+        _ if !cable => Some(100),
+        _ => None,
+    }
 }
 
 /// What Windows' old joystick interface says about a controller.
@@ -505,7 +527,13 @@ mod tests {
             input.buttons,
             button::CROSS | button::RIGHT | button::L1 | button::PS
         );
-        assert_eq!(input.battery, Some(80));
+        assert_eq!(input.battery, Some(85));
+        // Full on the cable, and a charging fault.
+        assert_eq!(battery(false, 0x1B), Some(100));
+        assert_eq!(battery(false, 0x1E), None);
+        assert_eq!(battery(true, 0x20), Some(100));
+        assert_eq!(battery(true, 0x0A), Some(100));
+        assert_eq!(battery(true, 0xA5), None);
 
         let mut sense = [0u8; 78];
         sense[..11].copy_from_slice(&[0x31, 0, 128, 128, 128, 128, 0, 255, 9, 0x88, 0x02]);
