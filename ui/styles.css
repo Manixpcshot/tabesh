@@ -191,6 +191,7 @@ nav button[aria-pressed="true"] {
 .ram {
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 .ram b {
   color: var(--text);
@@ -608,7 +609,7 @@ nav button[aria-pressed="true"] {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr));
   gap: 14px;
 }
 .tile {
@@ -816,6 +817,18 @@ input[type="color"] {
 }
 .sheet > .themes {
   padding-top: 14px;
+}
+.sheet > .notes {
+  padding-block: 12px;
+}
+/* A row among rows, not a card inside the card. */
+.sheet > .admin-row {
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
 }
 .ok {
   color: #54d66e;
@@ -2296,6 +2309,9 @@ button.stat-tile:hover {
 .stat-lines > span > span {
   color: var(--muted);
 }
+.stat-lines > span > :last-child:not(:only-child) {
+  white-space: nowrap;
+}
 .stat-tile > svg,
 .stat-tile > .meter {
   margin-top: auto;
@@ -2490,7 +2506,7 @@ button.stat-tile:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-block: 0 12px;
+  margin-block: 10px 12px;
 }
 .rgb-report {
   width: 100%;
@@ -2700,6 +2716,19 @@ nav button {
 }
 @media (max-width: 1000px) {
   nav button .glyph {
+    display: none;
+  }
+}
+/* The default window is 1180 px wide; without this the title bar is crowded. */
+@media (max-width: 1280px) {
+  .titlebar {
+    gap: 12px;
+  }
+  nav button {
+    padding-inline: 10px;
+  }
+  /* Nine tabs fit on one line without their icons. */
+  #stats > .segmented button .glyph {
     display: none;
   }
 }

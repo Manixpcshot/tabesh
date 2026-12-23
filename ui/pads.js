@@ -216,6 +216,12 @@ async function padDo(name, work) {
   pads.busy = "";
   await fetchPads();
   redrawPads();
+  const remap = pads.remap;
+  pads.remap = null;
+  // Not after "stop": that controller is no longer being stood in for.
+  if (remap && pads.view?.pads.some((pad) => pad.id === remap.id && pad.emulating)) {
+    emulate(remap, pads.view.pads.find((pad) => pad.id === remap.id).emulating);
+  }
 }
 
 function redrawPads() {
@@ -288,8 +294,11 @@ function virtualCard(pad) {
 function saveMapping(pad, mapping) {
   localStorage.setItem(mapKey(pad), JSON.stringify(mapping));
   redrawPads();
-  // A running virtual controller takes the new choice.
-  if (pad.emulating) emulate(pad, pad.emulating);
+  // A running virtual controller takes the new choice; if something else is
+  // being done right now, as soon as that is over.
+  if (!pad.emulating) return;
+  if (pads.busy) pads.remap = pad;
+  else emulate(pad, pad.emulating);
 }
 
 /** Takes the next button pressed for the one being asked for. */

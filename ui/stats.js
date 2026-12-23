@@ -358,7 +358,7 @@ function overview() {
         ["stats.fans", board.fans.length ? String(board.fans.length) : "—"],
         ["stats.fastest", board.fans.length ? `${Math.round(Math.max(...board.fans.map((f) => f.value)))} RPM` : "—"],
       ], null),
-      overviewTile("drives", t("stats.tab.drives"), drives.map((d) => d.name).join("، ") || t("stats.drives.off"), ring((hottest ?? 0) / 80, hottest === null ? "—" : `${hottest}°`, "stats.temperature", hottest === null ? "" : hottest >= 60 ? "hot" : "cool"), [
+      overviewTile("drives", t("stats.tab.drives"), drives.map((d) => d.name).join(t("list.separator")) || t("stats.drives.off"), ring((hottest ?? 0) / 80, hottest === null ? "—" : `${hottest}°`, "stats.temperature", hottest === null ? "" : hottest >= 60 ? "hot" : "cool"), [
         ["drives.health", worst ? t(`drives.health.${worst}`) : "—"],
         ["stats.count", drives.length ? String(drives.length) : "—"],
       ], null),
@@ -552,7 +552,7 @@ function systemTab() {
         ["stats.tab.cpu", specs.cpu && `${specs.cpu} (${specs.cores}C / ${specs.threads}T)`],
         ["stats.tab.gpu", specs.gpu && [specs.gpu, specs.vram ? size(specs.vram) : null].filter(Boolean).join(" · ")],
         ["stats.tab.memory", specs.memory ? [size(specs.memory), memory?.kind, memory?.speed ? `${memory.speed} MT/s` : null].filter(Boolean).join(" · ") : null],
-        ["stats.tab.board", [specs.board_maker, specs.board].filter(Boolean).join(" ")],
+        ["stats.motherboard", [specs.board_maker, specs.board].filter(Boolean).join(" ")],
         ["stats.bios", specs.bios],
         ["stats.tab.drives", drives],
         ["stats.display", specs.display && `${specs.display[0]} × ${specs.display[1]} @ ${specs.display[2]} Hz`],
