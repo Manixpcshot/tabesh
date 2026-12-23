@@ -175,7 +175,7 @@ function tempCard() {
       h(
         "button",
         { type: "button", className: "primary", disabled: tools.busy !== "" || !total, onclick: clean },
-        tools.busy === "temp" ? t("control.wait") : `${t("temp.clean")} (${size(total)})`,
+        tools.busy === "temp" ? t("control.wait") : `${t("temp.clean")} (${isolated(total)})`,
       ),
       h("button", { type: "button", disabled: tools.busy !== "", onclick: rescan }, t("temp.scan")),
     ),

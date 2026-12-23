@@ -1455,8 +1455,17 @@ const OVERVIEW = {
       ),
     ),
   system: () => block(t("system.title"), h("div", { className: "tiles" }, TILES.map(createTile))),
-  tools: (game) =>
-    block(
+  tools: (game) => {
+    // Multiplayer only, so there is nothing to promise.
+    if (game.id === "cs2") return null;
+    if (game.cheats) {
+      return block(
+        t("block.tools"),
+        h("button", { type: "button", onclick: () => openTab("cheats") }, `★ ${t("tab.cheats")}`),
+        h("p", { className: "hint" }, t("feature.single")),
+      );
+    }
+    return block(
       t("block.tools"),
       h(
         "ul",
@@ -1466,7 +1475,8 @@ const OVERVIEW = {
         ),
       ),
       h("p", { className: "hint" }, t("feature.single")),
-    ),
+    );
+  },
   location: (game) =>
     block(
       t("block.location"),
@@ -2174,6 +2184,10 @@ async function choose(change) {
   renderSettings();
   renderGame();
   renderControl();
+  renderPlaytime();
+  renderTools();
+  renderStats();
+  renderPads();
 }
 
 function gameMenu(id) {
@@ -2272,7 +2286,7 @@ function appMenu() {
 
 window.addEventListener("contextmenu", (event) => {
   // Text fields keep the system's copy and paste menu.
-  if (event.target.closest("input[type=text], input[type=number]")) return;
+  if (event.target.closest("input[type=text], input[type=number], textarea")) return;
   event.preventDefault();
   if (!state.snapshot || updateDialog.open || menu.contains(event.target)) return;
   const id =

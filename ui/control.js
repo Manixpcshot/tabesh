@@ -41,12 +41,16 @@ async function loadRgb() {
   if (!rgb.view?.devices.length) rgb.timer = setTimeout(loadRgb, 2500);
 }
 
+/** The commands after which the backend no longer animates the device. */
+const RGB_TAKEOVER = ["rgb_off", "rgb_mode", "rgb_revive", "rgb_color", "rgb_zone", "rgb_resize", "rgb_restart"];
+
 /** Runs a command that changes lights or sets OpenRGB up, then looks again. */
 async function rgbDo(command, args, slow) {
   // These take over from whatever was animating.
-  if (command === "rgb_off" || command === "rgb_mode" || command === "rgb_revive") {
+  if (RGB_TAKEOVER.includes(command)) {
+    // Without an index (all of them, or a restart) every animation ends.
     for (const index of Object.keys(fx.running)) {
-      if (args.index === null || args.index === Number(index)) delete fx.running[index];
+      if ((args.index ?? null) === null || args.index === Number(index)) delete fx.running[index];
     }
   }
   if (slow) {
@@ -446,7 +450,7 @@ function rgbDoctor(view) {
   const action = (key, run, className = "") =>
     h("button", { type: "button", className, disabled: rgb.busy, onclick: run }, rgb.busy ? t("control.wait") : t(key));
   return [
-    view.others.length ? note(t("control.others", { names: view.others.join("، ") })) : null,
+    view.others.length ? note(t("control.others", { names: view.others.join(t("list.separator")) })) : null,
     view.outdated
       ? note(t("control.outdated"), action("control.update", () => rgbDo("rgb_restart", { update: true }, true), "primary"))
       : null,

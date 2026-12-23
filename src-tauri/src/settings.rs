@@ -91,6 +91,7 @@ impl Preferences {
     pub fn sanitize(&mut self) {
         self.wallpaper_dim = self.wallpaper_dim.min(95);
         self.zoom = self.zoom.clamp(80, 150);
+        self.refresh_ms = self.refresh_ms.clamp(250, 2000);
     }
 }
 

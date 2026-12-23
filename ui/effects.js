@@ -267,7 +267,9 @@ function effectStudio(part) {
           oninput: (e) => (brightness.textContent = `${e.target.value}%`),
           onchange: (e) => {
             fx.brightness = Number(e.target.value);
-            playEffect(part, fx.chosen[part] ?? "static");
+            // With nothing chosen yet, leave the lights' own colours alone;
+            // the next effect or colour picks the brightness up.
+            if (fx.chosen[part]) playEffect(part, fx.chosen[part]);
           },
         }),
         brightness,
@@ -277,10 +279,10 @@ function effectStudio(part) {
       "button",
       {
         type: "button",
-        onclick: () => {
+        onclick: async () => {
           delete fx.chosen[part];
-          if (part === "all") rgbDo("rgb_off", { index: null });
-          else for (const index of targetsOf(part)) rgbDo("rgb_off", { index });
+          if (part === "all") await rgbDo("rgb_off", { index: null });
+          else for (const index of targetsOf(part)) await rgbDo("rgb_off", { index });
         },
       },
       t(part === "all" ? "control.allOff" : "control.off"),

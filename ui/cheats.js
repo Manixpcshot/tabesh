@@ -21,6 +21,9 @@ const BROTATO_STATS = [
   "xp_gain",
 ];
 
+/** Keeps "+100" and "×2" from turning round in a right-to-left line. */
+const ltr = (text) => `\u2066${text}\u2069`;
+
 /**
  * `actions`: `t(key)`, `set(key, value)`, `act(action, value)` and
  * `type(code)`. Returns `[{ id, icon, nodes }]`.
@@ -41,7 +44,7 @@ function cheatSections(id, view, actions) {
     row(
       t(`cheat.${key}`),
       segmented(
-        values.map((value) => [value, `×${value}`]),
+        values.map((value) => [value, ltr(`×${value}`)]),
         settings[key],
         (value) => set(key, value),
       ),
@@ -86,7 +89,7 @@ function cheatSections(id, view, actions) {
         "◆",
         buttons(
           t("cheat.coins"),
-          [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
+          [100, 1000, 10000].map((value) => button(ltr(`+${value}`), "gold", value)),
         ),
         toggle("free_chests"),
         toggle("free_craft"),
@@ -103,7 +106,7 @@ function cheatSections(id, view, actions) {
         buttons(
           t("cheat.powerups"),
           [
-            ...[1, 10].map((value) => button(`+${value}`, "powerups", value)),
+            ...[1, 10].map((value) => button(ltr(`+${value}`), "powerups", value)),
             button(t("cheat.every_powerup"), "all_powerups", 0),
           ],
           t("cheat.powerups.hint"),
@@ -133,20 +136,20 @@ function cheatSections(id, view, actions) {
       choice("multiplier", [1, 2, 5, 10, 50]),
       buttons(
         t("cheat.gold"),
-        [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
+        [100, 1000, 10000].map((value) => button(ltr(`+${value}`), "gold", value)),
         "F3: +1000",
       ),
       toggle("magnet", "F5"),
       buttons(
         t("cheat.legendary_items"),
-        [1, 5].map((value) => button(`+${value}`, "items", value)),
+        [1, 5].map((value) => button(ltr(`+${value}`), "items", value)),
       ),
       buttons(
         t("cheat.legendary_weapon"),
         button(t("cheat.add"), "weapon", 1),
         t("cheat.legendary_weapon.hint"),
       ),
-      buttons(t("cheat.weapon_slot"), button("+1", "slot", 1)),
+      buttons(t("cheat.weapon_slot"), button(ltr("+1"), "slot", 1)),
     ),
     section(
       "world",
@@ -159,13 +162,13 @@ function cheatSections(id, view, actions) {
       "▲",
       buttons(
         t("cheat.level"),
-        [1, 5].map((value) => button(`+${value}`, "level", value, true)),
+        [1, 5].map((value) => button(ltr(`+${value}`), "level", value, true)),
         `${t("cheat.level.hint")} (F8)`,
       ),
       h(
         "div",
         { className: "buttons stats" },
-        BROTATO_STATS.map((stat) => button(`${t(`stat.${stat}`)} +10`, `stat_${stat}`, 10)),
+        BROTATO_STATS.map((stat) => button(`${t(`stat.${stat}`)} ${ltr("+10")}`, `stat_${stat}`, 10)),
       ),
     ),
   ];
