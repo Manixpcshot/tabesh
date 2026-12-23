@@ -198,7 +198,7 @@ pub fn active(game: &dyn Game, shared: &Shared) -> bool {
 
 /// Rewrites an older copy of the script or plugin after Tabesh was updated.
 pub fn refresh_installed(shared: &Shared) {
-    for &game in tabesh_core::catalog() {
+    for game in tabesh_core::catalog() {
         let Some(kind) = game.cheats() else {
             continue;
         };

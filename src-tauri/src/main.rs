@@ -14,6 +14,7 @@ mod fps;
 mod helper;
 mod http;
 mod icon;
+mod library;
 mod menu;
 mod monitor;
 mod overlay;
@@ -28,6 +29,7 @@ mod shm;
 mod specs;
 mod stats;
 mod state;
+mod tray;
 mod typing;
 mod updater;
 mod windows;
@@ -73,10 +75,7 @@ fn main() {
     tauri::Builder::default()
         // A second instance would draw a second overlay; focus the first instead.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::show(app);
         }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -84,6 +83,9 @@ fn main() {
             let settings_path = app.path().app_config_dir()?.join("settings.json");
             let shared = Arc::new(state::Shared::load(settings_path));
             updater::clean_up();
+            // Before anything looks for running games.
+            library::rescan(&shared);
+            tray::spawn(app.handle().clone(), shared.clone());
             cheats::refresh_installed(&shared);
             monitor::spawn(app.handle().clone(), shared.clone());
             sensors::spawn(shared.clone());
@@ -94,7 +96,11 @@ fn main() {
                 && shared.preferences().start_minimized
             {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.minimize();
+                    let _ = if shared.preferences().close_to_tray {
+                        window.hide()
+                    } else {
+                        window.minimize()
+                    };
                 }
             }
             overlay::spawn(app.handle().clone(), shared.clone());
@@ -103,7 +109,7 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(3));
-                for &game in tabesh_core::catalog() {
+                for game in tabesh_core::catalog() {
                     screen::prepare(&handle, game, &shared);
                 }
             });
@@ -111,12 +117,26 @@ fn main() {
         })
         // The hidden cheat menu must not keep Tabesh running by itself.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+            if window.label() != "main" {
+                return;
+            }
+            match event {
+                tauri::WindowEvent::CloseRequested { api, .. }
+                    if tray::keeps_running(window.app_handle()) =>
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                tauri::WindowEvent::Destroyed => window.app_handle().exit(0),
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
+            library::add_game,
+            library::remove_game,
+            library::show_hidden,
+            library::rescan_games,
             cheats::cheats_view,
             cheats::cheats_enable,
             cheats::cheats_set,
@@ -191,6 +211,7 @@ fn main() {
                 if let Some(shared) = app.try_state::<Arc<state::Shared>>() {
                     shared.flush_playtime();
                 }
+                tray::remove();
                 // Both outlive the process unless cleared.
                 fps::stop_session();
                 rtss::release();

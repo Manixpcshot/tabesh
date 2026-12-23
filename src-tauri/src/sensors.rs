@@ -68,7 +68,7 @@ fn target(shared: &Shared) -> Option<Target> {
     let front = windows::foreground_pid();
     let games = shared.games();
     let running = |foreground: bool| {
-        catalog().iter().find_map(|game| {
+        catalog().into_iter().find_map(|game| {
             let state = games.get(game.id())?;
             let wanted = if foreground {
                 state.pids.contains(&front)

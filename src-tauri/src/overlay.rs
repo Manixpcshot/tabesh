@@ -267,8 +267,7 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
     let game = {
         let games = shared.games();
         catalog()
-            .iter()
-            .copied()
+            .into_iter()
             .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))?
     };
     let settings = shared.overlay_settings(game.id());
@@ -308,8 +307,7 @@ fn fill_screen(shared: &Shared) {
     let game = {
         let games = shared.games();
         catalog()
-            .iter()
-            .copied()
+            .into_iter()
             .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))
     };
     let Some(game) = game else { return };

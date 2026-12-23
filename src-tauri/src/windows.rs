@@ -17,8 +17,8 @@ use windows_sys::Win32::System::ProcessStatus::{
     GetPerformanceInfo, GetProcessMemoryInfo, PERFORMANCE_INFORMATION, PROCESS_MEMORY_COUNTERS,
 };
 use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE,
-    REG_BINARY, REG_DWORD, REG_SZ, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_BINARY, REG_DWORD, REG_SZ, RRF_RT_ANY, RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::{
     GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX,
@@ -120,6 +120,45 @@ impl System for WinSystem {
         }
         let length = buffer.iter().position(|&c| c == 0)?;
         Some(String::from_utf16_lossy(&buffer[..length])).filter(|s| !s.is_empty())
+    }
+
+    fn registry_keys(&self, hive: Hive, key: &str) -> Vec<String> {
+        let root = match hive {
+            Hive::CurrentUser => HKEY_CURRENT_USER,
+            Hive::LocalMachine => HKEY_LOCAL_MACHINE,
+        };
+        let key = wide(key);
+        let mut names = Vec::new();
+        let mut handle = null_mut();
+        // SAFETY: a NUL-terminated name; the opened key is closed below.
+        if unsafe { RegOpenKeyExW(root, key.as_ptr(), 0, KEY_READ, &mut handle) } != ERROR_SUCCESS
+        {
+            return names;
+        }
+        for index in 0..4096 {
+            let mut name = [0u16; 256];
+            let mut length = name.len() as u32;
+            // SAFETY: an open key, and `length` is the buffer's size.
+            let status = unsafe {
+                RegEnumKeyExW(
+                    handle,
+                    index,
+                    name.as_mut_ptr(),
+                    &mut length,
+                    null(),
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+            };
+            if status != ERROR_SUCCESS {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&name[..length as usize]));
+        }
+        // SAFETY: opened above.
+        unsafe { RegCloseKey(handle) };
+        names
     }
 }
 

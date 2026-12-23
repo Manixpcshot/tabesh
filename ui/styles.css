@@ -892,6 +892,11 @@ kbd {
   color: var(--muted);
   font-size: 12px;
 }
+.libbar #search {
+  flex: 1;
+  max-width: 280px;
+  margin-inline-end: auto;
+}
 .pin {
   color: #e8b923;
 }

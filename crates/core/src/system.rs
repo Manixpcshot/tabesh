@@ -14,6 +14,8 @@ pub trait System {
     fn dir(&self, variable: &str) -> Option<PathBuf>;
     /// A string value from the Windows registry.
     fn registry(&self, hive: Hive, key: &str, value: &str) -> Option<String>;
+    /// The names of the keys directly below a registry key.
+    fn registry_keys(&self, hive: Hive, key: &str) -> Vec<String>;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -21,6 +23,8 @@ pub struct ProcessInfo {
     pub pid: u32,
     /// Executable file name, e.g. `GTA5.exe`.
     pub name: String,
+    /// Where that file is, where Windows tells.
+    pub path: Option<PathBuf>,
     pub args: Vec<String>,
     /// Titles of the process's visible top-level windows. Only filled for
     /// processes where a game asks for it (see [`crate::Game::needs_window_titles`]).
@@ -79,6 +83,21 @@ pub(crate) mod fake {
             self.registry
                 .get(&(hive, key.into(), value.into()))
                 .cloned()
+        }
+
+        fn registry_keys(&self, hive: Hive, key: &str) -> Vec<String> {
+            let below = format!("{key}\\");
+            let mut names: Vec<String> = self
+                .registry
+                .keys()
+                .filter(|(at, _, _)| *at == hive)
+                .filter_map(|(_, full, _)| full.strip_prefix(&below))
+                .filter_map(|rest| rest.split('\\').next())
+                .map(String::from)
+                .collect();
+            names.sort();
+            names.dedup();
+            names
         }
     }
 

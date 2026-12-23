@@ -3,10 +3,13 @@
 
 mod brotato;
 mod gta_v;
+mod listed;
 mod minecraft;
 mod rdr2;
 mod rockstar;
 mod simple;
+
+pub use listed::{set_listed, Listed};
 
 use crate::cheats::CheatKind;
 use crate::{Detection, LaunchPlan, ProcessInfo, System};
@@ -37,6 +40,17 @@ pub trait Game: Sync {
     /// Whether anti-cheat guards it, so nothing should be loaded into it.
     fn anti_cheat(&self) -> bool {
         false
+    }
+
+    /// Whether it was found in a store or added by the user, rather than
+    /// being one Tabesh knows.
+    fn listed(&self) -> bool {
+        false
+    }
+
+    /// A picture of it already on this PC.
+    fn art_file(&self) -> Option<&Path> {
+        None
     }
 
     /// How Tabesh can cheat in it, if it can (see [`crate::cheats`]).
@@ -71,7 +85,8 @@ pub struct Feature {
     pub available: bool,
 }
 
-pub fn catalog() -> &'static [&'static dyn Game] {
+/// The games Tabesh knows about.
+pub fn built_in() -> &'static [&'static dyn Game] {
     &[
         &gta_v::GtaV,
         &rdr2::Rdr2,
@@ -85,8 +100,15 @@ pub fn catalog() -> &'static [&'static dyn Game] {
     ]
 }
 
+/// The known games, then the others on this PC.
+pub fn catalog() -> Vec<&'static dyn Game> {
+    let mut games = built_in().to_vec();
+    games.extend(listed::all());
+    games
+}
+
 pub fn find_game(id: &str) -> Option<&'static dyn Game> {
-    catalog().iter().copied().find(|game| game.id() == id)
+    catalog().into_iter().find(|game| game.id() == id)
 }
 
 /// A game location chosen by the user: either a known executable, or a folder

@@ -54,7 +54,7 @@ New-File "$steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64
 $config = Join-Path $env:APPDATA 'io.github.manixpcshot.tabesh'
 $settings = @{
     # Nothing is installed behind the test's back.
-    preferences = @{ check_updates = $false; auto_rtss = $false }
+    preferences = @{ check_updates = $false; auto_rtss = $false; close_to_tray = $false }
     overlays = @{
         'brotato' = @{ enabled = $true }
         'gta-v' = @{ enabled = $true; corner = 'top-right'; widgets = @('fps', 'low', 'frametime', 'cpu', 'gpu', 'vram', 'ram', 'cache', 'game', 'network', 'session', 'clock') }

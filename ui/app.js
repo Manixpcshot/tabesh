@@ -169,8 +169,13 @@ function applyTheme(preferences) {
 const gameById = (id) => state.snapshot.games.find((game) => game.id === id);
 const nameOf = (game) => game.page.name ?? game.title;
 const colorOf = (game) => game.page.accent ?? GAME_COLORS[game.id] ?? "var(--ui-accent)";
-const artOf = (game) =>
-  `url("${(game.page.art && state.art.get(game.id)) || `assets/${game.id}.jpg`}")`;
+/** The chosen picture, or the one a store keeps, or the built-in one. */
+function artOf(game) {
+  const own = state.art.get(game.id);
+  if (own) return `url("${own}")`;
+  if (game.listed) return "linear-gradient(160deg, var(--accent), #12131a 75%)";
+  return `url("assets/${game.id}.jpg")`;
+}
 
 /** Gives an element the game's colour and picture. */
 function dress(element, game) {
@@ -212,6 +217,21 @@ async function savePreferences(change) {
 async function setFavorite(id, on) {
   state.revision += 1;
   await call("set_favorite", { id, on });
+  await reload();
+}
+
+async function addGame() {
+  const id = await call("add_game").catch(() => null);
+  if (!id) return;
+  await reload();
+  const game = gameById(id);
+  if (game) toast(t("game.added", { game: nameOf(game) }));
+  if (state.page === "settings") renderSettings();
+}
+
+async function removeGame(id) {
+  state.revision += 1;
+  await call("remove_game", { id });
   await reload();
 }
 
@@ -269,6 +289,9 @@ function applyPreferences() {
   for (const element of document.querySelectorAll("[data-i18n-label]")) {
     element.setAttribute("aria-label", t(element.dataset.i18nLabel));
     element.title = t(element.dataset.i18nLabel);
+  }
+  for (const element of document.querySelectorAll("[data-i18n-placeholder]")) {
+    element.placeholder = t(element.dataset.i18nPlaceholder);
   }
   for (const card of cards.values()) card.remove();
   cards.clear();
@@ -628,10 +651,23 @@ function renderLibrary() {
   document.getElementById("sort").value = state.snapshot.preferences.library_sort;
   document.querySelector(".libbar").hidden = false;
 
+  // Games can leave the library.
+  for (const [id, card] of cards) {
+    if (gameById(id)) continue;
+    card.remove();
+    cards.delete(id);
+  }
+  const wanted = document.getElementById("search").value.trim().toLocaleLowerCase();
+  const matches = (game) =>
+    [nameOf(game), game.title].some((name) => name.toLocaleLowerCase().includes(wanted));
+  const shown = sorted.filter(matches);
+  for (const game of sorted) if (!matches(game)) cards.get(game.id)?.remove();
+  document.querySelector(".no-match").hidden = shown.length > 0;
+
   for (const group of ["installed", "missing"]) {
     const section = document.querySelector(`[data-group="${group}"]`);
     const grid = section.querySelector(".grid");
-    const members = sorted.filter((g) => (g.status !== "not_installed") === (group === "installed"));
+    const members = shown.filter((g) => (g.status !== "not_installed") === (group === "installed"));
     section.hidden = members.length === 0;
     section.querySelector("small").textContent = members.length;
     // Groups share a row in a wide window, in proportion to their cards.
@@ -756,6 +792,12 @@ function generalSection() {
         state.snapshot.elevated ? "general.adminOn" : "general.adminHint",
       ),
       state.snapshot.elevated ? null : adminRow(),
+      toggleRow(
+        "general.tray",
+        preferences.close_to_tray,
+        (on) => save({ close_to_tray: on }),
+        "general.trayHint",
+      ),
       toggleRow("about.autoCheck", preferences.check_updates, (on) => save({ check_updates: on }), "about.autoCheckHint"),
     ),
     group(
@@ -1034,7 +1076,11 @@ function overlaySection() {
     ),
     // Nothing is offered that would load into a game guarded by anti-cheat.
     game.anti_cheat
-      ? row(t("rtss.title"), h("span", { className: "hint" }, "—"), t("rtss.protected"))
+      ? row(
+          t("rtss.title"),
+          h("span", { className: "hint" }, "—"),
+          t(game.listed ? "rtss.unknown" : "rtss.protected"),
+        )
       : row(t("rtss.title"), rtssControl(), t("rtss.hint")),
     row(
       t("overlay.preset"),
@@ -1457,7 +1503,7 @@ const OVERVIEW = {
   system: () => block(t("system.title"), h("div", { className: "tiles" }, TILES.map(createTile))),
   tools: (game) => {
     // Multiplayer only, so there is nothing to promise.
-    if (game.id === "cs2") return null;
+    if (game.id === "cs2" || game.listed) return null;
     if (game.cheats) {
       return block(
         t("block.tools"),
@@ -1764,7 +1810,40 @@ function updateGamePage() {
 function gamesSection() {
   return [
     h("p", { className: "hint" }, t("games.hint")),
-    ...state.snapshot.games.map((game) => {
+    group(
+      "group.gamelist",
+      toggleRow(
+        "games.all",
+        state.snapshot.preferences.all_games,
+        async (on) => {
+          await saveSetting({ all_games: on });
+          // The list itself changes, which only the program can do.
+          await call("rescan_games");
+          await reload();
+        },
+        "games.allHint",
+      ),
+      state.snapshot.hidden
+        ? row(
+            t("games.hidden", { n: state.snapshot.hidden }),
+            h(
+              "button",
+              {
+                type: "button",
+                onclick: async () => {
+                  await call("show_hidden");
+                  await reload();
+                  renderSettings();
+                },
+              },
+              t("games.showHidden"),
+            ),
+          )
+        : null,
+      row(t("library.add"), h("button", { type: "button", onclick: addGame }, t("library.add")), t("games.addHint")),
+    ),
+    // The others are found where their store or the user says they are.
+    ...state.snapshot.games.filter((game) => !game.listed).map((game) => {
       const found = game.status === "ready" || game.status === "running";
       return h(
         "div",
@@ -2076,7 +2155,10 @@ function openSettings(section) {
 // ---------- data ----------
 
 const locations = () =>
-  JSON.stringify(state.snapshot?.games.map((g) => [g.status, g.source, g.note, g.manual_path]));
+  JSON.stringify([
+    state.snapshot?.hidden,
+    state.snapshot?.games.map((g) => [g.id, g.status, g.source, g.note, g.manual_path]),
+  ]);
 
 async function load() {
   const revision = state.revision;
@@ -2086,8 +2168,8 @@ async function load() {
   const { draft } = state;
   if (draft) {
     const target =
-      draft.part === "preferences" ? snapshot.preferences : gameById(draft.id)[draft.part];
-    Object.assign(target, draft.change);
+      draft.part === "preferences" ? snapshot.preferences : gameById(draft.id)?.[draft.part];
+    if (target) Object.assign(target, draft.change);
   }
   applyPreferences();
   if (!snapshot.preferences.wallpaper) state.art.delete("wallpaper");
@@ -2096,7 +2178,7 @@ async function load() {
     applyTheme(snapshot.preferences);
   }
   for (const game of snapshot.games) {
-    if (!game.page.art) state.art.delete(game.id);
+    if (!game.page.art && !game.picture) state.art.delete(game.id);
     else if (!state.art.has(game.id)) {
       state.art.set(game.id, await invoke("art_url", { id: game.id }));
     }
@@ -2107,6 +2189,7 @@ async function load() {
     : "—";
   renderSystem();
   renderLibrary();
+  if (state.page === "game" && !gameById(state.game)) showPage("library");
   updateGamePage();
   renderPlaytime();
   return true;
@@ -2233,6 +2316,7 @@ function gameMenu(id) {
     item(t("menu.look"), () => openGame(id, "customize")),
     divider(),
     reset,
+    game.listed ? item(t("menu.remove"), () => removeGame(id)) : null,
     onPage ? item(t("game.back"), () => showPage("library")) : null,
   ];
 }
@@ -2359,6 +2443,11 @@ window.addEventListener("resize", async () => {
   drawPreview();
   await showMaximized();
 });
+
+document.getElementById("search").addEventListener("input", () => {
+  if (state.snapshot) renderLibrary();
+});
+document.getElementById("add-game").addEventListener("click", addGame);
 
 document.getElementById("sort").addEventListener("change", (event) => {
   savePreferences({ library_sort: event.target.value });

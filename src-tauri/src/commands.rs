@@ -33,6 +33,8 @@ pub struct Snapshot {
     /// Whether RivaTuner Statistics Server is on this PC.
     rtss_installed: bool,
     widgets: Vec<&'static str>,
+    /// Games taken out of the library.
+    hidden: usize,
     games: Vec<GameView>,
 }
 
@@ -54,6 +56,10 @@ struct GameView {
     edits_settings: bool,
     anti_cheat: bool,
     cheats: bool,
+    /// Found in a store or added by the user.
+    listed: bool,
+    /// There is a picture of it on this PC.
+    picture: bool,
     features: Vec<FeatureView>,
     favorite: bool,
 }
@@ -67,8 +73,8 @@ struct FeatureView {
 #[tauri::command]
 pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
     let games = catalog()
-        .iter()
-        .map(|&game| {
+        .into_iter()
+        .map(|game| {
             let state = shared.games().get(game.id()).cloned();
             let installation = state.as_ref().and_then(|s| s.detection.installation.as_ref());
             GameView {
@@ -92,6 +98,8 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
                 edits_settings: screen::can_switch(&app, game, &shared),
                 anti_cheat: game.anti_cheat(),
                 cheats: game.cheats().is_some(),
+                listed: game.listed(),
+                picture: game.art_file().is_some(),
                 features: game
                     .features()
                     .iter()
@@ -117,6 +125,7 @@ pub fn snapshot(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Snapshot {
         elevated: windows::is_elevated(),
         rtss_installed: rtss::executable().is_some(),
         widgets: widgets().iter().map(|w| w.id).collect(),
+        hidden: shared.hidden_games(),
         games,
     }
 }
@@ -373,7 +382,12 @@ pub fn clear_art(id: String, shared: State<'_, Arc<Shared>>) -> Result<(), Strin
 #[tauri::command]
 pub fn art_url(id: String, shared: State<'_, Arc<Shared>>) -> Option<String> {
     let target = art_target(&id).ok()?;
-    art::data_url(&fs::read(shared.art_path(target)).ok()?)
+    if let Ok(bytes) = fs::read(shared.art_path(target)) {
+        return art::data_url(&bytes);
+    }
+    let found = find_game(target)?.art_file()?;
+    let small = fs::metadata(found).is_ok_and(|file| file.len() <= MAX_ART);
+    art::data_url(&fs::read(found).ok().filter(|_| small)?)
 }
 
 #[tauri::command]
