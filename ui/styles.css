@@ -2124,50 +2124,160 @@ button.fx-more {
   gap: 14px;
   margin-top: 14px;
 }
-button.stat-tile {
+.glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+nav button[aria-pressed="true"] .glyph {
+  stroke: var(--ui-accent);
+}
+@media (max-width: 1080px) {
+  .titlebar .ram {
+    display: none;
+  }
+  .titlebar {
+    gap: 10px;
+  }
+  nav button {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+}
+[data-part] {
   --tone: var(--ui-accent);
+}
+[data-part="gpu"] {
+  --tone: #3ed598;
+}
+[data-part="memory"] {
+  --tone: #4da3ff;
+}
+[data-part="board"] {
+  --tone: #c77dff;
+}
+[data-part="drives"] {
+  --tone: #f0b64a;
+}
+[data-part="power"] {
+  --tone: #ffb02e;
+}
+[data-part="system"] {
+  --tone: #ff6b9d;
+}
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--tone, var(--ui-accent)) 18%, transparent);
+  color: var(--tone, var(--ui-accent));
+}
+.tool-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#stats .tool-card {
+  background: linear-gradient(170deg, color-mix(in srgb, var(--tone, var(--ui-accent)) 9%, transparent), transparent 220px), var(--panel-solid);
+}
+#stats > .segmented button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 11px;
+}
+button.stat-tile {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 14px;
   padding: 16px 18px;
-  border-radius: 16px;
-  border-top: 3px solid var(--tone);
-  background: linear-gradient(170deg, color-mix(in srgb, var(--tone) 12%, transparent), transparent 55%), var(--panel-solid);
+  border-radius: 18px;
+  border-color: var(--line);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 16%, transparent), transparent 62%), var(--panel-solid);
   text-align: start;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.stat-tile[data-part="gpu"] {
-  --tone: #3ed598;
+button.stat-tile:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--tone) 60%, var(--line));
+  box-shadow: 0 16px 34px -22px var(--tone);
 }
-.stat-tile[data-part="memory"] {
-  --tone: #4da3ff;
+.calm button.stat-tile:hover {
+  transform: none;
 }
-.stat-tile[data-part="board"] {
-  --tone: #c77dff;
+.stat-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
 }
-.stat-tile[data-part="drives"] {
-  --tone: #f0b64a;
-}
-.stat-tile[data-part="system"] {
-  --tone: #ff6b9d;
+.stat-head > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 .stat-title {
-  color: var(--tone);
   font-weight: 700;
 }
-.stat-tile small {
+.stat-head small {
   overflow: hidden;
   color: var(--muted);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.stat-tile > b {
-  font-size: 36px;
-  line-height: 1.1;
+.stat-body {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.ring {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+}
+/* The dial: the ring is what the mask leaves of a cone. */
+.ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background: conic-gradient(var(--tone) calc(var(--share) * 1%), color-mix(in srgb, var(--text) 10%, transparent) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 80%, #000 81%);
+  mask: radial-gradient(closest-side, transparent 80%, #000 81%);
+}
+.ring b {
+  font-size: 27px;
+  line-height: 1.15;
+}
+.ring small {
+  color: var(--muted);
+  font-size: 11px;
 }
 .stat-lines {
   display: grid;
-  gap: 3px;
+  flex: 1;
+  gap: 5px;
   font-size: 13px;
 }
 .stat-lines > span {
@@ -2175,12 +2285,93 @@ button.stat-tile {
   justify-content: space-between;
   gap: 10px;
 }
-.stat-lines > span > span:first-child {
+.stat-lines > span > span {
   color: var(--muted);
 }
 .stat-tile > svg,
 .stat-tile > .meter {
   margin-top: auto;
+}
+.stat-tile > .meter {
+  height: 8px;
+  margin-block: auto 13px;
+}
+.stat-tile > .meter i {
+  background: var(--tone);
+}
+.power-total {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.bolt {
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tone) 34%, transparent), color-mix(in srgb, var(--tone) 10%, transparent));
+  box-shadow: 0 0 34px -6px color-mix(in srgb, var(--tone) 70%, transparent);
+  color: var(--tone);
+}
+.bolt .glyph {
+  width: 38px;
+  height: 38px;
+  fill: currentColor;
+}
+.power-total b {
+  font-size: 46px;
+  line-height: 1.1;
+}
+.power-bar {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+.power-bar i {
+  background: var(--tone);
+  transition: width 0.4s ease;
+}
+.power-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+.power-parts > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border-inline-start: 4px solid var(--tone);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.power-parts > div > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.power-parts small {
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.power-parts b {
+  font-size: 22px;
+}
+.power-graph svg {
+  width: 100%;
+  height: 120px;
+}
+.power-graph polyline {
+  fill: none;
+  stroke: #ffb02e;
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 .stat-tile svg,
 .gauge svg {
@@ -2270,4 +2461,20 @@ button.stat-tile {
 .readings td:last-child {
   text-align: right;
   white-space: nowrap;
+}
+.admin-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 4px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-solid);
+}
+.admin-row p {
+  flex: 1;
+  min-width: 220px;
+  margin: 0;
 }

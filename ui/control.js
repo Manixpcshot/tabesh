@@ -29,6 +29,12 @@ async function loadRgb() {
   const view = await invoke("rgb_view").catch(() => null);
   if (view) rgb.view = view;
   if (state.page !== "control") return;
+  // As an administrator nothing has to be asked, so the lights just start.
+  if (view?.state === "stopped" && state.snapshot?.elevated && !rgb.busy && !rgb.started) {
+    rgb.started = true;
+    rgbDo("rgb_start");
+    return;
+  }
   // Redrawn only on a change, so an open colour picker stays open.
   if (JSON.stringify([rgb.view, rgb.busy]) !== rgb.seen) renderControl();
   // Look again until there is something to show.

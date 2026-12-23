@@ -9,7 +9,7 @@ Every merge into `main` publishes a release with two files:
 | File | What it is |
 | --- | --- |
 | [`Tabesh-portable.exe`](https://github.com/Manixpcshot/tabesh/releases/latest/download/Tabesh-portable.exe) | Run it directly, nothing to install. |
-| [`Tabesh-setup.exe`](https://github.com/Manixpcshot/tabesh/releases/latest/download/Tabesh-setup.exe) | Installs for the current user (no administrator needed). |
+| [`Tabesh-setup.exe`](https://github.com/Manixpcshot/tabesh/releases/latest/download/Tabesh-setup.exe) | Installs for the current user (installing needs no administrator). |
 
 Requires 64-bit Windows 10 or 11 with the Microsoft Edge WebView2 Runtime (part of
 current Windows; the installer downloads it if missing). The files are not code-signed
@@ -88,6 +88,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
 - Shows the same readings live, with one-minute graphs, under the library (**This PC**).
 - Updates itself: it checks the latest release at startup (can be turned off) or from
   **Settings → About**, and installs it only after you agree, then restarts.
+- Asks for **administrator rights once** as it starts, so the sensors, drives and lights
+  need no prompts of their own; games and web pages are still started without them.
+  Decline, or turn it off in **Settings → General**, and it runs as before. Starting with
+  Windows never prompts: **Restart as administrator** is there when you want it.
 - English and Persian interface, with its own title bar (<kbd>F11</kbd> for full screen).
 
 The overlay is a separate click-through window that works with **Borderless** and

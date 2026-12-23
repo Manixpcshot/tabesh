@@ -747,6 +747,13 @@ function generalSection() {
       state.snapshot.autostart
         ? toggleRow("general.startMinimized", preferences.start_minimized, (on) => save({ start_minimized: on }))
         : null,
+      toggleRow(
+        "general.admin",
+        preferences.run_as_admin,
+        (on) => save({ run_as_admin: on }),
+        state.snapshot.elevated ? "general.adminOn" : "general.adminHint",
+      ),
+      state.snapshot.elevated ? null : adminRow(),
       toggleRow("about.autoCheck", preferences.check_updates, (on) => save({ check_updates: on }), "about.autoCheckHint"),
     ),
     group(
@@ -1993,6 +2000,19 @@ function renderSettings() {
   );
   panel.scrollTop = scroll;
   if (focused >= 0) controls()[focused]?.focus({ preventScroll: true });
+}
+
+for (const button of document.querySelectorAll("nav button")) button.prepend(glyph(button.dataset.page));
+
+/** For a start that was not asked: at sign-in, or a declined prompt. */
+function adminRow() {
+  return h(
+    "div",
+    { className: "admin-row" },
+    h("span", { className: "badge" }, glyph("shield")),
+    h("p", {}, t("general.adminOff")),
+    h("button", { type: "button", className: "primary", onclick: () => call("restart_elevated").catch(() => {}) }, t("general.restart")),
+  );
 }
 
 function showPage(page) {

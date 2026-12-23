@@ -82,6 +82,8 @@ pub struct Preferences {
     pub library_sort: String,
     /// Free memory by itself: `off`, `game` (as one starts) or `always`.
     pub ram_auto: String,
+    /// Ask for administrator rights as Tabesh starts, so nothing asks later.
+    pub run_as_admin: bool,
 }
 
 impl Preferences {
@@ -120,6 +122,7 @@ impl Default for Preferences {
             restore_after_game: true,
             library_sort: "default".into(),
             ram_auto: "off".into(),
+            run_as_admin: true,
         }
     }
 }

@@ -3,7 +3,7 @@
 // sensor reader (stats.rs), drives from disks.rs. Uses `tools`, `toolDo`,
 // `size`, `isolated` and `meter` from tools.js, `state` and `t` from app.js.
 
-const STATS_TABS = ["overview", "cpu", "gpu", "memory", "board", "drives", "system"];
+const STATS_TABS = ["overview", "cpu", "gpu", "power", "memory", "board", "drives", "system"];
 /** Readings kept for the graphs: two minutes. */
 const KEPT = 60;
 
@@ -15,6 +15,8 @@ const stats = {
   history: {},
   timer: 0,
   rounds: 0,
+  /** What was started without asking, as an administrator. */
+  tried: {},
 };
 
 async function loadStats() {
@@ -31,6 +33,19 @@ async function loadStats() {
   remember();
   renderStats();
   stats.timer = setTimeout(loadStats, 2000);
+  startByItself();
+}
+
+/** As an administrator nothing has to be asked, so the readers just start. */
+function startByItself() {
+  if (!state.snapshot.elevated || tools.busy) return;
+  if (stats.sensors && !stats.sensors.live && !stats.tried.sensors) {
+    stats.tried.sensors = true;
+    toolDo("sensors", () => call("sensors_start"));
+  } else if (stats.disks?.installed && !stats.disks.live && !stats.tried.disks) {
+    stats.tried.disks = true;
+    toolDo("start", () => call("disks_read"));
+  }
 }
 
 // ---------- readings ----------
@@ -97,6 +112,12 @@ function boardReadings() {
   };
 }
 
+/** Processor and graphics together; nothing else reports its draw. */
+function totalPower(cpu, gpu) {
+  const known = [cpu.power, gpu.power].filter((value) => value !== null);
+  return known.length ? known.reduce((sum, value) => sum + value) : null;
+}
+
 function remember() {
   const cpu = cpuReadings();
   const gpu = gpuReadings();
@@ -107,6 +128,7 @@ function remember() {
     "gpu.load": gpu.load,
     "gpu.temperature": gpu.temperature,
     "gpu.power": gpu.power,
+    "power.total": totalPower(cpu, gpu),
   };
   for (const [key, value] of Object.entries(readings)) {
     stats.history[key] = [...(stats.history[key] ?? []), value].slice(-KEPT);
@@ -160,13 +182,35 @@ function facts(list) {
   );
 }
 
-const statCard = (title, subtitle, ...content) =>
+const statCard = (icon, title, subtitle, ...content) =>
   h(
     "section",
-    { className: "tool-card" },
-    h("header", {}, h("h3", {}, title), subtitle ? h("span", { className: "tag", dir: "ltr" }, subtitle) : null),
+    { className: "tool-card", "data-part": icon },
+    h(
+      "header",
+      {},
+      h("span", { className: "badge" }, glyph(icon)),
+      h("h3", { dir: "auto" }, title),
+      subtitle ? h("span", { className: "tag", dir: "ltr" }, subtitle) : null,
+    ),
     ...content,
   );
+
+/** A dial filled up to `share`, with the reading inside. */
+function ring(share, value, label, tone = "") {
+  return h(
+    "span",
+    { className: "ring", style: `--share: ${Math.round(Math.max(0, Math.min(1, share ?? 0)) * 100)}` },
+    h("b", { className: tone, dir: "ltr" }, value),
+    h("small", {}, t(label)),
+  );
+}
+
+/** The temperature where there is one, the load otherwise. */
+const dial = (temperature, load) =>
+  temperature === null
+    ? ring(load === null ? 0 : load / 100, percent(load), "stats.load")
+    : ring(temperature / 100, `${Math.round(temperature)}°`, "stats.temperature", heat(temperature));
 
 const UNITS = {
   Temperature: "°C",
@@ -240,7 +284,7 @@ const uptime = (seconds) => {
 
 const driveList = () => (Array.isArray(stats.disks?.drives) ? stats.disks.drives.map(driveFacts) : []);
 
-function overviewTile(tab, title, name, big, tone, lines, level, graphKey) {
+function overviewTile(tab, title, name, dialled, lines, graphKey, level = null) {
   return h(
     "button",
     {
@@ -252,15 +296,23 @@ function overviewTile(tab, title, name, big, tone, lines, level, graphKey) {
         loadStats();
       },
     },
-    h("span", { className: "stat-title" }, title),
-    h("small", { dir: "auto" }, name ?? "—"),
-    h("b", { className: tone, dir: "ltr" }, big),
     h(
       "span",
-      { className: "stat-lines" },
-      lines.map(([label, value]) => h("span", {}, h("span", {}, t(label)), h("span", { dir: "ltr" }, value))),
+      { className: "stat-head" },
+      h("span", { className: "badge" }, glyph(tab)),
+      h("span", {}, h("span", { className: "stat-title" }, title), h("small", { dir: "auto" }, name ?? "—")),
     ),
-    graphKey ? sparkline(graphKey, 100) : level === null ? null : meter(level),
+    h(
+      "span",
+      { className: "stat-body" },
+      dialled,
+      h(
+        "span",
+        { className: "stat-lines" },
+        lines.map(([label, value]) => h("span", {}, h("span", {}, t(label)), h("b", { dir: "ltr" }, value))),
+      ),
+    ),
+    graphKey ? sparkline(graphKey, graphKey.endsWith("load") ? 100 : null) : level === null ? null : meter(level),
   );
 }
 
@@ -274,39 +326,98 @@ function overview() {
   const temperatures = drives.map((d) => d.temperature).filter((v) => v !== null);
   const hottest = temperatures.length ? Math.max(...temperatures) : null;
   const worst = ["bad", "caution", "unknown", "good"].find((health) => drives.some((d) => d.health === health));
-  const power = [cpu.power, gpu.power].filter((v) => v !== null);
+  const total = totalPower(cpu, gpu);
+  const peak = Math.max(1, ...(stats.history["power.total"] ?? []).filter((v) => v !== null));
   return [
+    state.snapshot.elevated ? null : adminRow(),
     sensorSetup(),
     h(
       "div",
       { className: "stat-grid" },
-      overviewTile("cpu", t("stats.tab.cpu"), cpu.name, cpu.temperature === null ? percent(cpu.load) : degrees(cpu.temperature), heat(cpu.temperature), [
+      overviewTile("cpu", t("stats.tab.cpu"), cpu.name, dial(cpu.temperature, cpu.load), [
         ["stats.load", percent(cpu.load)],
         ["stats.power", watts(cpu.power)],
         ["stats.clock", megahertz(cpu.clock)],
-      ], null, "cpu.load"),
-      overviewTile("gpu", t("stats.tab.gpu"), gpu.name, gpu.temperature === null ? percent(gpu.load) : degrees(gpu.temperature), heat(gpu.temperature), [
+      ], "cpu.load"),
+      overviewTile("gpu", t("stats.tab.gpu"), gpu.name, dial(gpu.temperature, gpu.load), [
         ["stats.load", percent(gpu.load)],
         ["stats.power", watts(gpu.power)],
         ["stats.vram", gpu.vramUsed === null || gpu.vramUsed === undefined ? "—" : size(gpu.vramUsed)],
-      ], null, "gpu.load"),
-      overviewTile("memory", t("stats.tab.memory"), ram_total ? size(ram_total) : null, percent(share * 100), "", [
+      ], "gpu.load"),
+      overviewTile("power", t("stats.tab.power"), t("stats.power.hint"), ring(total === null ? 0 : total / peak, total === null ? "—" : String(Math.round(total)), "stats.watts"), [
+        ["stats.tab.cpu", watts(cpu.power)],
+        ["stats.tab.gpu", watts(gpu.power)],
+        ["stats.peak", total === null ? "—" : watts(peak)],
+      ], "power.total"),
+      overviewTile("memory", t("stats.tab.memory"), ram_total ? size(ram_total) : null, ring(share, percent(share * 100), "stats.used"), [
         ["stats.used", size(ram_used)],
         ["stats.free", size(ram_total - ram_used)],
-      ], share),
-      overviewTile("board", t("stats.tab.board"), stats.specs?.board, degrees(board.temperature), heat(board.temperature), [
+      ], null, share),
+      overviewTile("board", t("stats.tab.board"), stats.specs?.board, ring((board.temperature ?? 0) / 100, board.temperature === null ? "—" : `${Math.round(board.temperature)}°`, "stats.temperature", heat(board.temperature)), [
         ["stats.fans", board.fans.length ? String(board.fans.length) : "—"],
         ["stats.fastest", board.fans.length ? `${Math.round(Math.max(...board.fans.map((f) => f.value)))} RPM` : "—"],
       ], null),
-      overviewTile("drives", t("stats.tab.drives"), drives.map((d) => d.name).join("، ") || t("stats.drives.off"), degrees(hottest), hottest === null ? "" : hottest >= 60 ? "hot" : "cool", [
+      overviewTile("drives", t("stats.tab.drives"), drives.map((d) => d.name).join("، ") || t("stats.drives.off"), ring((hottest ?? 0) / 80, hottest === null ? "—" : `${hottest}°`, "stats.temperature", hottest === null ? "" : hottest >= 60 ? "hot" : "cool"), [
         ["drives.health", worst ? t(`drives.health.${worst}`) : "—"],
         ["stats.count", drives.length ? String(drives.length) : "—"],
       ], null),
-      overviewTile("system", t("stats.power.title"), t("stats.power.hint"), watts(power.length ? power.reduce((a, b) => a + b) : null), "", [
-        ["stats.tab.cpu", watts(cpu.power)],
-        ["stats.tab.gpu", watts(gpu.power)],
-        ["stats.uptime", stats.specs ? uptime(stats.specs.uptime) : "—"],
-      ], null),
+    ),
+  ];
+}
+
+function powerTab() {
+  const cpu = cpuReadings();
+  const gpu = gpuReadings();
+  const total = totalPower(cpu, gpu);
+  const recent = (stats.history["power.total"] ?? []).filter((value) => value !== null);
+  const average = recent.length ? recent.reduce((sum, value) => sum + value) / recent.length : null;
+  const parts = [
+    ["cpu", cpu.power, cpu.name],
+    ["gpu", gpu.power, gpu.name],
+  ];
+  return [
+    sensorSetup(),
+    h(
+      "section",
+      { className: "tool-card power-hero", "data-part": "power" },
+      h(
+        "div",
+        { className: "power-total" },
+        h("span", { className: "bolt" }, glyph("power")),
+        h("div", {}, h("b", { dir: "ltr" }, total === null ? "—" : `${Math.round(total)} W`), h("p", { className: "hint" }, t("stats.power.hint"))),
+      ),
+      h(
+        "div",
+        { className: "power-bar", dir: "ltr" },
+        total ? parts.map(([part, power]) => h("i", { "data-part": part, style: `width: ${((power ?? 0) / total) * 100}%` })) : null,
+      ),
+      h(
+        "div",
+        { className: "power-parts" },
+        parts.map(([part, power, name]) =>
+          h(
+            "div",
+            { "data-part": part },
+            h("span", { className: "badge" }, glyph(part)),
+            h("div", {}, h("span", {}, t(`stats.tab.${part}`)), h("small", { dir: "auto" }, name ?? "—")),
+            h("b", { dir: "ltr" }, watts(power)),
+          ),
+        ),
+      ),
+    ),
+    statCard(
+      "stats",
+      t("stats.power.recent"),
+      null,
+      h("div", { className: "power-graph" }, sparkline("power.total")),
+      h(
+        "div",
+        { className: "gauges" },
+        gauge("stats.now", watts(total)),
+        gauge("stats.average", watts(average)),
+        gauge("stats.peak", watts(recent.length ? Math.max(...recent) : null)),
+        gauge("stats.lowest", watts(recent.length ? Math.min(...recent) : null)),
+      ),
     ),
   ];
 }
@@ -317,6 +428,7 @@ function cpuTab() {
   return [
     sensorSetup(),
     statCard(
+      "cpu",
       cpu.name ?? t("stats.tab.cpu"),
       specs ? `${specs.cores}C / ${specs.threads}T` : null,
       h(
@@ -342,6 +454,7 @@ function gpuTab() {
   return [
     sensorSetup(),
     statCard(
+      "gpu",
       gpu.name ?? t("stats.tab.gpu"),
       gpu.vramTotal ? size(gpu.vramTotal) : null,
       h(
@@ -369,6 +482,7 @@ function memoryTab() {
   const modules = stats.specs?.modules ?? [];
   return [
     statCard(
+      "memory",
       t("stats.tab.memory"),
       ram_total ? size(ram_total) : null,
       meter(ram_total ? ram_used / ram_total : 0),
@@ -385,6 +499,7 @@ function memoryTab() {
       { className: "drives" },
       modules.map((module, at) =>
         statCard(
+          "memory",
           t("stats.module", { number: at + 1 }),
           [size(module.bytes), module.kind].filter(Boolean).join(" · "),
           facts([
@@ -404,6 +519,7 @@ function boardTab() {
   return [
     sensorSetup(),
     statCard(
+      "board",
       specs?.board ?? board.hardware?.name ?? t("stats.tab.board"),
       specs?.board_maker,
       facts([
@@ -426,6 +542,7 @@ function systemTab() {
     .join(", ");
   return [
     statCard(
+      "system",
       t("stats.tab.system"),
       specs.computer,
       facts([
@@ -597,6 +714,7 @@ function renderStats() {
   const content = {
     overview,
     cpu: cpuTab,
+    power: powerTab,
     gpu: gpuTab,
     memory: memoryTab,
     board: boardTab,
@@ -607,7 +725,7 @@ function renderStats() {
     ...[
       h("h2", {}, t("nav.stats")),
       segmented(
-        STATS_TABS.map((tab) => [tab, t(`stats.tab.${tab}`)]),
+        STATS_TABS.map((tab) => [tab, [glyph(tab), h("span", {}, t(`stats.tab.${tab}`))]]),
         stats.tab,
         (tab) => {
           stats.tab = tab;
