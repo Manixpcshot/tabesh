@@ -154,10 +154,8 @@ unsafe extern "system" fn procedure(
         }
         return 0;
     }
-    if message != 0 && message == RESTARTED.load(Ordering::Relaxed) {
-        if add(window) {
-            WINDOW.store(window as usize, Ordering::Relaxed);
-        }
+    if message != 0 && message == RESTARTED.load(Ordering::Relaxed) && add(window) {
+        WINDOW.store(window as usize, Ordering::Relaxed);
     }
     // SAFETY: passing on what Windows gave.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
