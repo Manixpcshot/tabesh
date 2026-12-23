@@ -32,8 +32,14 @@ pub fn sweep(folder: &Path, before: SystemTime, wanted: fn(&str) -> bool, remove
         };
         let path = entry.path();
         if kind.is_dir() {
+            // Asked first: emptying the folder changes its time.
+            let old = entry
+                .metadata()
+                .and_then(|found| found.modified())
+                .is_ok_and(|at| at <= before);
             tally += sweep(&path, before, wanted, remove);
-            if remove {
+            // A program may have just made an empty folder for itself.
+            if remove && old {
                 // Only succeeds once it is empty.
                 let _ = fs::remove_dir(&path);
             }

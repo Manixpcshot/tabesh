@@ -9,7 +9,7 @@ use std::ptr::{null, null_mut};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tabesh_core::frames::{frame_stats, Frames};
+use tabesh_core::frames::{frame_stats, main_chain, present_call, Frames, PRESENT_TEST};
 use windows_sys::core::GUID;
 use windows_sys::Win32::System::Diagnostics::Etw::*;
 
@@ -26,7 +26,8 @@ const WINDOW: i64 = 100_000_000;
 
 #[derive(Default)]
 struct Process {
-    runtime: VecDeque<i64>,
+    /// Direct3D presents, per swapchain.
+    runtime: HashMap<u64, VecDeque<i64>>,
     kernel: VecDeque<i64>,
     seen: Option<Instant>,
 }
@@ -54,10 +55,11 @@ pub fn stats(pid: u32) -> Option<Frames> {
     if process.seen?.elapsed() > Duration::from_secs(3) {
         return None;
     }
-    let presents = if process.runtime.len() > 1 {
-        &mut process.runtime
-    } else {
-        &mut process.kernel
+    let chain = main_chain(&process.runtime)
+        .filter(|chain| process.runtime.get(chain).is_some_and(|p| p.len() > 1));
+    let presents = match chain {
+        Some(chain) => process.runtime.get_mut(&chain)?,
+        None => &mut process.kernel,
     };
     frame_stats(presents.make_contiguous())
 }
@@ -72,21 +74,42 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         (p, 184) if p == DXG_KERNEL.data1 => true,
         _ => return,
     };
-    if let Some(process) = processes().get_mut(&header.ProcessId) {
-        let presents = if kernel {
-            &mut process.kernel
-        } else {
-            &mut process.runtime
+    let mut processes = processes();
+    let Some(process) = processes.get_mut(&header.ProcessId) else {
+        return;
+    };
+    let now = header.TimeStamp;
+    let presents = if kernel {
+        &mut process.kernel
+    } else {
+        // SAFETY: the record's data is that long for the callback's duration.
+        let data = unsafe {
+            let record = &*record;
+            if record.UserData.is_null() {
+                &[]
+            } else {
+                std::slice::from_raw_parts(
+                    record.UserData.cast::<u8>(),
+                    record.UserDataLength.into(),
+                )
+            }
         };
-        presents.push_back(header.TimeStamp);
-        while presents
-            .front()
-            .is_some_and(|&first| header.TimeStamp - first > WINDOW)
-        {
-            presents.pop_front();
+        let small = u32::from(header.Flags) & EVENT_HEADER_FLAG_32_BIT_HEADER != 0;
+        let (chain, flags) = present_call(data, small).unwrap_or_default();
+        if header.ProviderId.data1 == DXGI.data1 && flags & PRESENT_TEST != 0 {
+            return;
         }
-        process.seen = Some(Instant::now());
+        // Swapchains the game has dropped.
+        process
+            .runtime
+            .retain(|_, presents| presents.back().is_some_and(|&last| now - last <= WINDOW));
+        process.runtime.entry(chain).or_default()
+    };
+    presents.push_back(now);
+    while presents.front().is_some_and(|&first| now - first > WINDOW) {
+        presents.pop_front();
     }
+    process.seen = Some(Instant::now());
 }
 
 /// `EVENT_TRACE_PROPERTIES` followed by room for the session name.

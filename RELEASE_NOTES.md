@@ -1,15 +1,11 @@
 ## What's new
-- Design: fixed crowded or wrapping parts in Stats, the top bar, settings sheets and small windows.
-- Text: Persian is now consistent and formal, missing texts were added, and sizes and numbers like “763 MB”, “+100” and “×2” read the right way round.
-- Lighting: “Off”, the brightness slider and single-colour changes now stop a running effect and behave as expected.
-- Controllers: changing a button mapping while the virtual controller is starting is no longer lost.
-- Right-click menu: changing language or theme now updates every page, and the hardware report can be copied with the mouse.
-- Game page: games that already have cheats no longer say “coming soon”.
+- FPS: frames a game only uses to check its window are no longer counted, and a game with a second window no longer shows the two rates added together.
+- Library: games Steam or Epic are still downloading no longer show as ready.
+- Controllers: the battery level is more accurate, and a charging fault no longer shows as 100%.
+- Cleaner: empty folders a program has just made are left alone.
 
 ## تازه‌ها
-- طراحی: بخش‌های فشرده یا به‌هم‌ریخته در آمار، نوار بالا، صفحه‌های تنظیمات و پنجره‌های کوچک درست شدند.
-- متن‌ها: فارسی یکدست و رسمی شد، متن‌های جاافتاده اضافه شدند و اندازه‌ها و عددهایی مثل «763 MB»، «+100» و «×2» درست نمایش داده می‌شوند.
-- نورپردازی: «خاموش»، نوار روشنایی و تغییر تک‌رنگ حالا افکتِ در حال اجرا را متوقف می‌کنند و درست کار می‌کنند.
-- دسته‌ها: تغییر چیدمان دکمه‌ها هنگام راه‌اندازی دستهٔ مجازی دیگر از دست نمی‌رود.
-- منوی راست‌کلیک: تغییر زبان یا پوسته همهٔ صفحه‌ها را به‌روز می‌کند و گزارش سخت‌افزار را می‌توان با ماوس کپی کرد.
-- صفحهٔ بازی: برای بازی‌هایی که چیت دارند دیگر «به‌زودی» نوشته نمی‌شود.
+- نرخ فریم: فریم‌هایی که بازی فقط برای بررسی پنجره‌اش می‌فرستد دیگر شمرده نمی‌شوند و بازیِ دارای پنجرهٔ دوم دیگر جمع دو عدد را نشان نمی‌دهد.
+- کتابخانه: بازی‌هایی که Steam یا Epic هنوز در حال دانلودشان هستند دیگر آمادهٔ اجرا نشان داده نمی‌شوند.
+- دسته‌ها: درصد باتری دقیق‌تر شد و خطای شارژ دیگر ۱۰۰٪ نشان داده نمی‌شود.
+- پاک‌سازی: پوشه‌های خالی‌ای که برنامه‌ای تازه ساخته است دست‌نخورده می‌مانند.
