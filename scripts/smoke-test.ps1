@@ -615,11 +615,11 @@ try {
             $sent = Get-Content $rgbLog -ErrorAction SilentlyContinue
             ($sent -match '^1101 0 ') -and ($sent -match '^1101 1 ')
         }
-        # One ARGB header on its own.
+        # The case fans, through the board's steady effect.
         Invoke-Button 'Case fans'
         Invoke-Button '#00ff44'
-        Wait-Until 'the header is coloured' {
-            (Get-Content $rgbLog -ErrorAction SilentlyContinue) -match '^1051 0 '
+        Wait-Until 'the fans are coloured' {
+            (Get-Content $rgbLog -ErrorAction SilentlyContinue) -match '^1101 0 .*00ff4400$'
         }
         Start-Sleep 1
         Save-Screenshot 'control-fans'

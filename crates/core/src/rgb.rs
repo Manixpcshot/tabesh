@@ -105,6 +105,33 @@ pub struct Device {
     pub colors: Vec<Color>,
 }
 
+impl Device {
+    /// A motherboard's own steady-colour effect, if it has one. Such a board is
+    /// only ever coloured this way: on some (Gigabyte's among them) the
+    /// light-by-light mode leaves the ARGB headers and board lights dark.
+    pub fn steady(&self) -> Option<usize> {
+        (self.kind == MOTHERBOARD)
+            .then(|| {
+                self.modes.iter().position(|m| {
+                    m.name.eq_ignore_ascii_case("Static") && m.flags & MODE_COLOR != 0
+                })
+            })
+            .flatten()
+    }
+
+    /// The colour it shows now, or white if that is none.
+    fn shown(&self) -> Color {
+        self.modes
+            .get(self.active)
+            .filter(|mode| mode.color_mode == COLORS_MODE)
+            .and_then(|mode| mode.colors.first())
+            .or_else(|| self.colors.first())
+            .copied()
+            .filter(|color| *color != [0; 3])
+            .unwrap_or([255; 3])
+    }
+}
+
 /// OpenRGB's device types, as the UI names them.
 pub fn kind_name(kind: i32) -> &'static str {
     const NAMES: [&str; 21] = [
@@ -196,9 +223,7 @@ impl<S: Read + Write> Client<S> {
             .modes
             .iter()
             .position(|m| m.name.eq_ignore_ascii_case("Static") && m.flags & MODE_COLOR != 0);
-        // A motherboard's own steady mode also reaches lights that its
-        // light-by-light mode leaves dark.
-        if let Some(at) = fixed.filter(|_| device.kind == MOTHERBOARD) {
+        if let Some(at) = device.steady() {
             self.set_mode(index, device, at, Some(color), Some(100), None)?;
             return Ok(true);
         }
@@ -320,7 +345,10 @@ impl<S: Read + Write> Client<S> {
         if let Some(percent) = speed.filter(|_| mode.flags & HAS_SPEED != 0) {
             mode.speed = from_percent(percent, mode.speed_min, mode.speed_max);
         }
-        if let Some(color) = color {
+        // An effect nobody gave a colour is black, which looks like "off".
+        let unset = mode.flags & MODE_COLOR != 0 && mode.colors.iter().all(|c| *c == [0; 3]);
+        let filled = color.or_else(|| unset.then(|| device.shown()));
+        if let Some(color) = filled {
             if mode.flags & MODE_COLOR != 0 {
                 let count = mode
                     .colors
@@ -600,7 +628,8 @@ mod tests {
         assert_eq!(kind_name(device.kind), "motherboard");
         assert_eq!(device.active, 0);
         let names: Vec<&str> = device.modes.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(names, ["Direct", "Rainbow", "Off"]);
+        assert_eq!(names, ["Direct", "Rainbow", "Off", "Static"]);
+        assert_eq!(device.steady(), Some(3));
         assert_eq!(device.modes[1].speed_percent(), Some(50));
         assert_eq!(device.modes[1].brightness_percent(), Some(100));
         assert!(!device.modes[1].takes_color());
@@ -630,7 +659,8 @@ mod tests {
 
     #[test]
     fn colours_every_light() {
-        let device = parse(BOARD).unwrap();
+        let mut device = parse(BOARD).unwrap();
+        device.kind = 1; // Memory.
         let mut client = client(Vec::new());
         assert!(client.set_color(0, &device, [1, 2, 3]).unwrap());
         let packets = sent(&client);
@@ -639,6 +669,21 @@ mod tests {
         assert_eq!(*id, UPDATE_LEDS);
         assert_eq!(data.len(), 6 + 19 * 4);
         assert_eq!(data[..10], [82, 0, 0, 0, 19, 0, 1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn a_motherboard_is_coloured_by_its_steady_effect() {
+        let mut device = parse(BOARD).unwrap();
+        device.modes[3].colors = vec![[0; 3]];
+        let mut client = client(Vec::new());
+        assert!(client.set_color(0, &device, [1, 2, 3]).unwrap());
+        // Chosen from the list of effects, without a colour: not black.
+        client.set_mode(0, &device, 3, None, None, None).unwrap();
+        let packets = sent(&client);
+        let ids: Vec<u32> = packets.iter().map(|p| p.0).collect();
+        assert_eq!(ids, [UPDATE_MODE, UPDATE_MODE]);
+        assert!(packets[0].1.ends_with(&[1, 0, 1, 2, 3, 0]));
+        assert!(packets[1].1.ends_with(&[1, 0, 255, 0, 0, 0]));
     }
 
     #[test]

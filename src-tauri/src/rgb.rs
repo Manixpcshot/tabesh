@@ -27,6 +27,8 @@ struct DeviceView {
     vendor: String,
     kind: &'static str,
     color: String,
+    /// One colour for the whole board, its headers included.
+    steady: bool,
     active: usize,
     modes: Vec<ModeView>,
     zones: Vec<ZoneView>,
@@ -95,6 +97,7 @@ fn view(index: u32, device: Device) -> DeviceView {
         index,
         kind: kind_name(device.kind),
         color,
+        steady: device.steady().is_some(),
         active: device.active,
         modes: device.modes.iter().map(mode).collect(),
         zones,
