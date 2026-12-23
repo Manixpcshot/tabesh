@@ -27,6 +27,8 @@ public class PlayerMovement
 {
     public static PlayerMovement Instance { get; private set; } = new PlayerMovement();
     private float maxRunSpeed = 13f, maxWalkSpeed = 6.5f, jumpForce = 12f;
+    private int jumps = 1;
+    public int Jumps => jumps;
     public float[] Now => new[] { maxRunSpeed, maxWalkSpeed, jumpForce };
 }
 
@@ -37,12 +39,19 @@ public class InventoryItem
     public string name;
     public int amount, max = 69;
     public bool stackable = true;
+    public ItemType type;
+    public ItemTag tag;
+    public int attackDamage, resourceDamage, armor;
+    public float heal;
     public void Copy(InventoryItem item, int count) { name = item.name; max = item.max; amount = count; }
+    public enum ItemType { Item, Axe, Pickaxe, Sword, Food, Bow }
+    public enum ItemTag { None, Helmet, Arrow }
 }
 
 public class ItemManager
 {
     public static ItemManager Instance = new ItemManager();
+    public Dictionary<int, InventoryItem> allItems = new Dictionary<int, InventoryItem>();
     public InventoryItem GetItemByName(string name) => name == "Coin" ? new InventoryItem { name = "Coin" } : null;
 }
 
@@ -58,6 +67,7 @@ public class InventoryUI
     public static InventoryUI Instance = new InventoryUI();
     public List<InventoryCell> cells = new List<InventoryCell>();
     public object hotbar = null;
+    public InventoryCell arrows = new InventoryCell();
     public List<InventoryItem> added = new List<InventoryItem>();
     public int AddItemToInventory(InventoryItem item) { added.Add(item); return 0; }
 }
@@ -74,6 +84,35 @@ public class PowerupUI
     public static PowerupUI Instance = new PowerupUI();
     public int shown;
     public void AddPowerup(int id) { shown++; }
+}
+
+public class MobType
+{
+    public enum MobBehaviour { Neutral, Enemy }
+    public string name = "Goblin";
+    public MobBehaviour behaviour = MobBehaviour.Enemy;
+}
+
+public class Spot { public int position = 7; }
+
+public class HitableMob
+{
+    public float maxFractionHit;
+    public int hits;
+    public void Hit(int damage, float sharpness, int effect, int position, int weapon) { hits++; }
+}
+
+public class Mob
+{
+    public MobType mobType = new MobType();
+    public HitableMob hitable { get; } = new HitableMob();
+    public Spot transform = new Spot();
+}
+
+public class MobManager
+{
+    public static MobManager Instance = new MobManager();
+    public Dictionary<int, Mob> mobs = new Dictionary<int, Mob>();
 }
 
 static class Test
@@ -140,6 +179,45 @@ static class Test
 
         game.Run("powerups", 5);
         Check("power-ups", PowerupInventory.Instance.Total == 5 && PowerupUI.Instance.shown == 5 && player.updates == 1);
+
+        var extra = State.Parse("{\"enabled\":true,\"infinite_jumps\":true,\"arrows\":true,\"free_chests\":true,\"free_craft\":true}");
+        Check("the newer switches are read", extra.InfiniteJumps && extra.Arrows && extra.FreeChests && extra.FreeCraft);
+        var quiver = InventoryUI.Instance.arrows;
+        game.Apply(extra);
+        Check("an empty quiver stays empty", quiver.currentItem == null && quiver.updates == 0);
+        quiver.currentItem = new InventoryItem { amount = 2, max = 69 };
+        game.Apply(extra);
+        game.Apply(extra);
+        Check("infinite arrows", quiver.currentItem.amount == 69 && quiver.updates == 1);
+        Check("infinite jumps", PlayerMovement.Instance.Jumps == 2);
+
+        var all = ItemManager.Instance.allItems;
+        all[0] = new InventoryItem { name = "Wood Sword", type = InventoryItem.ItemType.Sword, attackDamage = 5, stackable = false };
+        all[1] = new InventoryItem { name = "Gold Sword", type = InventoryItem.ItemType.Sword, attackDamage = 30, stackable = false };
+        all[2] = new InventoryItem { name = "Helmet", tag = InventoryItem.ItemTag.Helmet, armor = 10, stackable = false };
+        all[3] = new InventoryItem { name = "Arrow", tag = InventoryItem.ItemTag.Arrow, attackDamage = 3 };
+        all[4] = new InventoryItem { name = "Rock" };
+        InventoryUI.Instance.added.Clear();
+        game.Run("best_gear", 0);
+        var gear = InventoryUI.Instance.added;
+        Check("best gear", gear.Count == 3 && gear.Exists(i => i.name == "Gold Sword" && i.amount == 1) &&
+            gear.Exists(i => i.name == "Arrow" && i.amount == 69) && gear.Exists(i => i.name == "Helmet"));
+
+        var goblin = new Mob();
+        var boss = new Mob();
+        boss.hitable.maxFractionHit = 0.25f;
+        var villager = new Mob { mobType = new MobType { name = "Woodman" } };
+        var cow = new Mob { mobType = new MobType { behaviour = MobType.MobBehaviour.Neutral } };
+        foreach (var mob in new[] { goblin, boss, villager, cow }) MobManager.Instance.mobs.Add(MobManager.Instance.mobs.Count, mob);
+        Check("kill all enemies", game.Run("kill_all", 0) == "Killed 2 enemies" && goblin.hitable.hits == 1 &&
+            boss.hitable.hits == 5 && villager.hitable.hits == 0 && cow.hitable.hits == 0);
+
+        int before = PowerupInventory.Instance.Total;
+        game.Run("all_powerups", 0);
+        Check("every power-up", PowerupInventory.Instance.Total == before + 4);
+
+        game.Run("night", 0);
+        Check("night", DayCycle.time == 0.75f);
 
         Check("each class is looked up only once", lookups.Count == new HashSet<string>(lookups).Count);
 

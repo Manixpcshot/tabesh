@@ -18,6 +18,7 @@ const BROTATO_STATS = [
   "speed",
   "luck",
   "harvesting",
+  "xp_gain",
 ];
 
 /**
@@ -69,16 +70,30 @@ function cheatSections(id, view, actions) {
         "♥",
         toggle("god"),
         toggle("stamina"),
+        toggle("infinite_jumps"),
         choice("speed", [1, 1.5, 2, 3]),
         choice("jump", [1, 1.5, 2, 3]),
       ),
-      section("combat", "⚔", toggle("one_hit")),
+      section(
+        "combat",
+        "⚔",
+        toggle("one_hit"),
+        toggle("arrows"),
+        buttons(t("cheat.enemies"), button(t("cheat.kill_all"), "kill_all", 0)),
+      ),
       section(
         "money",
         "◆",
         buttons(
           t("cheat.coins"),
           [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
+        ),
+        toggle("free_chests"),
+        toggle("free_craft"),
+        buttons(
+          t("cheat.best_gear"),
+          button(t("cheat.add"), "best_gear", 0),
+          t("cheat.best_gear.hint"),
         ),
         buttons(
           t("cheat.fill_stacks"),
@@ -87,11 +102,20 @@ function cheatSections(id, view, actions) {
         ),
         buttons(
           t("cheat.powerups"),
-          [1, 10].map((value) => button(`+${value}`, "powerups", value)),
+          [
+            ...[1, 10].map((value) => button(`+${value}`, "powerups", value)),
+            button(t("cheat.every_powerup"), "all_powerups", 0),
+          ],
           t("cheat.powerups.hint"),
         ),
       ),
-      section("world", "☀", toggle("always_day"), buttons(t("cheat.morning"), button(t("cheat.now"), "morning", 0))),
+      section(
+        "world",
+        "☀",
+        toggle("always_day"),
+        buttons(t("cheat.morning"), button(t("cheat.now"), "morning", 0)),
+        buttons(t("cheat.night"), button(t("cheat.now"), "night", 0)),
+      ),
     ];
   }
 
@@ -112,6 +136,17 @@ function cheatSections(id, view, actions) {
         [100, 1000, 10000].map((value) => button(`+${value}`, "gold", value)),
         "F3: +1000",
       ),
+      toggle("magnet", "F5"),
+      buttons(
+        t("cheat.legendary_items"),
+        [1, 5].map((value) => button(`+${value}`, "items", value)),
+      ),
+      buttons(
+        t("cheat.legendary_weapon"),
+        button(t("cheat.add"), "weapon", 1),
+        t("cheat.legendary_weapon.hint"),
+      ),
+      buttons(t("cheat.weapon_slot"), button("+1", "slot", 1)),
     ),
     section(
       "world",
@@ -161,6 +196,7 @@ function typedSections(id, view, { t, type }) {
           {},
           h("b", {}, name),
           h("p", {}, h("code", { dir: "ltr" }, code.code), code.newspaper ? ` · ${t("cheats.newspaper")}` : ""),
+          code.newspaper ? h("p", {}, t(`paper.${code.id}`)) : "",
         ),
         h(
           "button",

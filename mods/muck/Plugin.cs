@@ -25,6 +25,8 @@ namespace TabeshCheats
                 Patch(harmony, "PlayerStatus", "HandleDamage", "TakeDamage");
                 Patch(harmony, "HitableMob", "Hit", "Hit");
                 Patch(harmony, "HitableResource", "Hit", "Hit");
+                Patch(harmony, "LootContainerInteract", "Interact", "OpenChest");
+                Patch(harmony, "InventoryUI", "IsCraftable", "Craftable");
             }
             catch (Exception error)
             {
@@ -67,6 +69,19 @@ namespace TabeshCheats
         static void Hit(ref int damage)
         {
             if (state.Enabled && state.OneHit) damage = 1000000;
+        }
+
+        static void OpenChest(object __instance)
+        {
+            if (state.Enabled && state.FreeChests) Traverse.Create(__instance).Field("price").SetValue(0);
+        }
+
+        // Ingredients the player does have are still used up.
+        static bool Craftable(ref bool __result)
+        {
+            if (!(state.Enabled && state.FreeCraft)) return true;
+            __result = true;
+            return false;
         }
 
         void Start()

@@ -8,12 +8,13 @@ extends Node
 # update can at worst stop a cheat from working.
 
 const INFINITE := 999999
-const HOTKEYS := {KEY_F1: "god", KEY_F2: "materials", KEY_F4: "one_hit", KEY_F6: "freeze_timer"}
+const HOTKEYS := {KEY_F1: "god", KEY_F2: "materials", KEY_F4: "one_hit", KEY_F5: "magnet", KEY_F6: "freeze_timer"}
 const HOTKEY_ACTIONS := {KEY_F3: ["gold", 1000], KEY_F7: ["end_wave", 0], KEY_F8: ["level", 1]}
 const NAMES := {
 	"god": "God mode",
 	"materials": "Infinite materials",
 	"one_hit": "One hit kills",
+	"magnet": "Magnet",
 	"freeze_timer": "Frozen wave timer",
 }
 
@@ -228,6 +229,8 @@ func _apply() -> void:
 	_apply_timer(enabled and _on("freeze_timer"))
 	_apply_time_scale(_number("game_speed") if enabled else 1.0)
 	_apply_materials(enabled)
+	if enabled and _on("magnet"):
+		_apply_magnet()
 	if enabled and _on("one_hit"):
 		for enemy in _enemies():
 			if "current_stats" in enemy and enemy.current_stats.health > 1:
@@ -311,6 +314,78 @@ func _apply_materials(enabled: bool) -> void:
 	_gold_seen = seen
 
 
+# Pulls materials and fruit on the ground to a player.
+func _apply_magnet() -> void:
+	var wave := _wave()
+	var players := _players()
+	if wave == null or players.empty():
+		return
+	for list in ["_active_golds", "_consumables"]:
+		if not (list in wave):
+			continue
+		for item in wave.get(list):
+			if not is_instance_valid(item) or item.attracted_by != null:
+				continue
+			if item.has_method("has_damage_effect") and item.has_damage_effect():
+				continue
+			item.attracted_by = players[0]
+			item.set_physics_process(true)
+
+
+func _legendary(list_name: String) -> Array:
+	var found := []
+	var items := get_node_or_null("/root/ItemService")
+	if items == null or not (list_name in items):
+		return found
+	for item in items.get(list_name):
+		if item.tier == 3:
+			found.append(item)
+	return found
+
+
+func _give_items(run: Node, count: int) -> void:
+	if not run.has_method("add_item") or not run.has_method("get_remaining_max_nb_item"):
+		return
+	var pool := _legendary("items")
+	for i in _player_count():
+		for _n in count:
+			# Some items may only be held so many times.
+			var open := []
+			for item in pool:
+				if run.get_remaining_max_nb_item(item, i) > 0:
+					open.append(item)
+			if open.empty():
+				break
+			run.add_item(open[randi() % open.size()], i)
+	_say("+%d legendary items" % count)
+
+
+func _give_weapon(run: Node) -> void:
+	if not run.has_method("add_weapon") or not run.has_method("has_weapon_slot_available"):
+		return
+	var added := 0
+	for i in _player_count():
+		var open := []
+		for weapon in _legendary("weapons"):
+			if run.has_weapon_slot_available(weapon, i):
+				open.append(weapon)
+		if not open.empty():
+			run.add_weapon(open[randi() % open.size()], i)
+			added += 1
+	_say("Legendary weapon added" if added > 0 else "No free weapon slot")
+
+
+func _add_weapon_slot(run: Node, count: int) -> void:
+	if not run.has_method("get_player_effects"):
+		return
+	var key = _stat_key("weapon_slot")
+	for i in _player_count():
+		var effects: Dictionary = run.get_player_effects(i)
+		if effects.has(key):
+			effects[key] += count
+			_say("+%d weapon slot" % count)
+
+
 # ---------------- one-off actions ----------------
 
 
@@ -333,6 +408,12 @@ func _run(id: String, value: int) -> void:
 		# Not to be multiplied as if picked up.
 		_gold_seen = []
 		_say("+%d materials" % value)
+	elif id == "items":
+		_give_items(run, int(clamp(value, 1, 20)))
+	elif id == "weapon":
+		_give_weapon(run)
+	elif id == "slot":
+		_add_weapon_slot(run, int(clamp(value, 1, 6)))
 	elif id.begins_with("stat_"):
 		if not run.has_method("add_stat"):
 			return
