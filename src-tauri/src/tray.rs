@@ -6,6 +6,7 @@ use crate::windows::wide;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
+use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -154,7 +155,9 @@ unsafe extern "system" fn procedure(
         return 0;
     }
     if message != 0 && message == RESTARTED.load(Ordering::Relaxed) {
-        add(window);
+        if add(window) {
+            WINDOW.store(window as usize, Ordering::Relaxed);
+        }
     }
     // SAFETY: passing on what Windows gave.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
@@ -193,10 +196,18 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
                 kind.hInstance,
                 std::ptr::null(),
             );
-            if window.is_null() || !add(window) {
+            if window.is_null() {
                 return;
             }
-            WINDOW.store(window as usize, Ordering::Relaxed);
+            // At sign-in the taskbar may not be there yet. Until the icon is up,
+            // closing the window still quits.
+            for _ in 0..60 {
+                if add(window) {
+                    WINDOW.store(window as usize, Ordering::Relaxed);
+                    break;
+                }
+                thread::sleep(Duration::from_secs(1));
+            }
             let mut message: MSG = std::mem::zeroed();
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&message);
