@@ -9,6 +9,7 @@ use crate::shm::Table;
 use crate::tray;
 use crate::windows::{self, WinSystem};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::os::windows::process::CommandExt;
@@ -84,6 +85,43 @@ pub struct Hardware {
     kind: String,
     name: String,
     sensors: Vec<Sensor>,
+    controls: Vec<Control>,
+}
+
+#[derive(Serialize)]
+pub struct Control {
+    id: String,
+    name: String,
+    state: String,
+    /// The speed chosen for it, if any.
+    wanted: Option<u8>,
+}
+
+/// The fan speeds asked of the reader. Not saved: every start is automatic.
+static FANS: Mutex<BTreeMap<String, u8>> = Mutex::new(BTreeMap::new());
+
+fn orders() -> Option<&'static Table> {
+    static TABLE: OnceLock<Option<Table>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| Table::map("Local\\TabeshFans", true))
+        .as_ref()
+}
+
+/// Sets one fan's speed, or gives it back to the motherboard. The reader
+/// enforces the limits (`mods/sensors`).
+#[tauri::command]
+pub fn fan_set(id: String, percent: Option<u8>) -> Result<(), String> {
+    let mut fans = FANS.lock().unwrap_or_else(PoisonError::into_inner);
+    match percent {
+        Some(percent) => fans.insert(id, percent.clamp(30, 100)),
+        None => fans.remove(&id),
+    };
+    let text: String = fans
+        .iter()
+        .map(|(id, percent)| format!("{id}\t{percent}\n"))
+        .collect();
+    orders().ok_or("sensors_read")?.write(text.as_bytes());
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -176,6 +214,20 @@ pub fn sensors_view() -> View {
                     kind: sensor.kind,
                     name: sensor.name,
                     value: sensor.value,
+                })
+                .collect(),
+            controls: found
+                .controls
+                .into_iter()
+                .map(|control| Control {
+                    wanted: FANS
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .get(&control.id)
+                        .copied(),
+                    id: control.id,
+                    name: control.name,
+                    state: control.state,
                 })
                 .collect(),
         })

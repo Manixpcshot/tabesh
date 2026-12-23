@@ -515,11 +515,46 @@ function memoryTab() {
   ];
 }
 
+/** Every fan whose speed this PC lets software set. */
+function fanControls() {
+  const controls = (stats.sensors?.hardware ?? []).flatMap((hardware) =>
+    hardware.controls.map((control) => ({ ...control, device: hardware.name })),
+  );
+  if (!controls.length) return null;
+  const set = async (id, value) => {
+    await call("fan_set", { id, percent: value ? Number(value) : null }).catch(() => {});
+    await loadStats();
+  };
+  return h(
+    "section",
+    { className: "group" },
+    h("h4", {}, t("fans.title")),
+    h("p", { className: "hint" }, t("fans.warning")),
+    h(
+      "div",
+      { className: "sheet" },
+      controls.map((control) => {
+        const pump = /pump/i.test(control.name);
+        const speeds = [30, 40, 50, 60, 70, 80, 90, 100].filter((v) => !pump || v >= 60);
+        const choice = select(
+          [["", t("fans.auto")], ...speeds.map((v) => [String(v), `${v}%`])],
+          control.wanted ? String(control.wanted) : "",
+          (value) => set(control.id, value),
+        );
+        choice.setAttribute("aria-label", `${control.name} – ${control.device}`);
+        const held = control.state === "hot" || control.state === "blind";
+        return row(`${control.name} · ${control.device}`, choice, held ? t(`fans.${control.state}`) : null);
+      }),
+    ),
+  );
+}
+
 function boardTab() {
   const board = boardReadings();
   const specs = stats.specs;
   return [
     sensorSetup(),
+    fanControls(),
     statCard(
       "board",
       specs?.board ?? board.hardware?.name ?? t("stats.tab.board"),

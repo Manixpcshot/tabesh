@@ -7,6 +7,7 @@
 - Cleaner: browser caches can be cleared (passwords and history stay).
 - Benchmark: press Ctrl+Shift+B in a game to record every frame, then see the averages and a frame-time graph on the Stats page (CSV included).
 - Controllers: test the rumble, colour a PlayStation light bar, and set a stick deadzone for the virtual controller.
+- Fans: set a fan's speed under Stats → Motherboard, on PCs that allow it. New and only lightly tested: watch your temperatures the first time.
 
 ## تازه‌ها
 - کتابخانه: بازی‌های Steam، Epic، GOG، Ubisoft، EA و Xbox خودشان اضافه می‌شوند (در تنظیمات ← بازی‌ها می‌شود خاموشش کرد).
@@ -17,3 +18,4 @@
 - پاک‌سازی: حافظهٔ موقت مرورگرها پاک می‌شود (رمزها و تاریخچه می‌مانند).
 - بنچمارک: در بازی Ctrl+Shift+B بزنید تا همهٔ فریم‌ها ثبت شوند، سپس میانگین‌ها و نمودار زمان فریم را در صفحهٔ آمار ببینید (همراه CSV).
 - دسته‌ها: لرزش را آزمایش کنید، رنگ نوار نور دستهٔ PlayStation را عوض کنید و برای دستهٔ مجازی ناحیهٔ بی‌اثر استیک بگذارید.
+- فن‌ها: در آمار ← مادربرد سرعت فن را تنظیم کنید (اگر سخت‌افزار اجازه دهد). تازه است و روی سخت‌افزار واقعی آزمایش نشده؛ بار اول دماها را زیر نظر بگیرید.

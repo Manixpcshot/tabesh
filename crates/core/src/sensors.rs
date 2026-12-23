@@ -8,6 +8,16 @@ pub struct Hardware {
     pub kind: String,
     pub name: String,
     pub sensors: Vec<Sensor>,
+    /// Fans whose speed can be set.
+    pub controls: Vec<Control>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Control {
+    pub id: String,
+    pub name: String,
+    /// `auto`, `manual`, or why a chosen speed is not applied: `hot`, `blind`.
+    pub state: String,
 }
 
 #[derive(Debug, PartialEq)]
@@ -18,7 +28,8 @@ pub struct Sensor {
     pub value: f64,
 }
 
-/// Reads lines of `H kind name` and `S kind name value`, separated by tabs.
+/// Reads lines of `H kind name`, `S kind name value` and `C id name state`,
+/// separated by tabs.
 /// Anything else is skipped.
 pub fn parse_report(text: &str) -> Vec<Hardware> {
     let mut found: Vec<Hardware> = Vec::new();
@@ -29,7 +40,17 @@ pub fn parse_report(text: &str) -> Vec<Hardware> {
                 kind: kind.to_string(),
                 name: name.to_string(),
                 sensors: Vec::new(),
+                controls: Vec::new(),
             }),
+            ["C", id, name, state] => {
+                if let Some(hardware) = found.last_mut() {
+                    hardware.controls.push(Control {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                        state: state.to_string(),
+                    });
+                }
+            }
             ["S", kind, name, value] => {
                 let value = value.parse::<f64>().ok().filter(|value| value.is_finite());
                 if let (Some(hardware), Some(value)) = (found.last_mut(), value) {
@@ -193,12 +214,13 @@ mod tests {
     #[test]
     fn reads_a_report() {
         let found = parse_report(
-            "S\tLoad\tignored\t1\nH\tCpu\tRyzen\nS\tTemperature\tCore (Tctl/Tdie)\t52.5\nS\tPower\tPackage\tNaN\nnoise\n",
+            "S\tLoad\tignored\t1\nH\tCpu\tRyzen\nS\tTemperature\tCore (Tctl/Tdie)\t52.5\nS\tPower\tPackage\tNaN\nC\t/lpc/control/0\tFan #1\tauto\nnoise\n",
         );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, "Ryzen");
         assert_eq!(found[0].sensors.len(), 1);
         assert_eq!(found[0].sensors[0].value, 52.5);
+        assert_eq!(found[0].controls[0].id, "/lpc/control/0");
     }
 
     #[test]

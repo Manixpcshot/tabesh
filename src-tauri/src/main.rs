@@ -203,6 +203,7 @@ fn main() {
             disks::disks_install,
             disks::disks_read,
             stats::sensors_view,
+            stats::fan_set,
             stats::sensors_start,
             stats::sensors_driver,
             specs::specs,
