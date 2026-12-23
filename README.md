@@ -43,13 +43,15 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   for a menu over it (borderless or windowed mode), or use the game's page. Nothing reads or
   writes game memory from outside.
   - **Brotato** (single player and local co-op): health, materials, one-hit kills, wave timer,
-    speeds, levels, stats; also F1–F8 in game. Adds an `override.cfg` and a `TabeshCheats`
+    speeds, levels, stats, magnet, legendary items and weapons, weapon slots; also F1–F8 in game. Adds an `override.cfg` and a `TabeshCheats`
     folder, and backs up the save first.
-  - **Muck** (your own games with friends): god mode, stamina, one hit, speed, jump, coins,
-    stacks, power-ups, time of day. Adds [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1) and a
+  - **Muck** (your own games with friends): god mode, stamina, one hit, speed, jump, infinite
+    jumps and arrows, kill all enemies, free chests, crafting without materials, best gear,
+    coins, stacks, power-ups, time of day. Adds [BepInEx](https://github.com/BepInEx/BepInEx) (LGPL-2.1) and a
     plugin.
   - **GTA V** and **Red Dead Redemption 2** (story mode only): Tabesh types the games' own
-    cheat codes. Nothing is added to the game. In RDR2 open the cheat code box first.
+    cheat codes, all of RDR2's 37. Nothing is added to the game. In RDR2 open the cheat code box
+    first; codes such as infinite ammo also need their newspaper (the app says which).
 
   Switching a game's cheats off removes everything Tabesh added.
 - **Overlay in true full screen**: the first time an overlay is on, Tabesh installs RivaTuner

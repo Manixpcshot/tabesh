@@ -78,6 +78,10 @@ pub static GTA_V: Typed = Typed {
         code("vehicles", "holein1", "HOLEIN1"),
         code("vehicles", "flyspray", "FLYSPRAY"),
         code("vehicles", "barnstorm", "BARNSTORM"),
+        // These three work once the vehicle has been unlocked in the story.
+        code("vehicles", "deathcar", "DEATHCAR"),
+        code("vehicles", "extinct", "EXTINCT"),
+        code("vehicles", "bubbles", "BUBBLES"),
     ],
 };
 
@@ -87,20 +91,26 @@ pub static RDR2: Typed = Typed {
         code("player", "flourish", "You flourish before you die"),
         code("player", "bounty", "Seek all the bounty of this place"),
         code("player", "deadeye", "Be greedy only for foresight"),
+        code("player", "deadeye_1", "Guide me better"),
+        code("player", "deadeye_2", "Make me better"),
+        code("player", "deadeye_3", "I shall be better"),
+        code("player", "deadeye_4", "I still seek more"),
+        code("player", "deadeye_5", "I seek and I find"),
         printed("player", "stamina", "The lucky be strong evermore"),
         printed("player", "cores", "You seek more than the world offers"),
+        printed("combat", "ammo", "Abundance is the dullest desire"),
+        code("combat", "weapons_basic", "A simple life, a beautiful death"),
+        code("combat", "weapons_stealth", "Death is silence"),
+        code("combat", "weapons_gunslinger", "History is written by fools"),
+        printed("combat", "weapons_heavy", "Greed is American virtue"),
         code("money", "money", "Greed is now a virtue"),
-        code("money", "weapons_basic", "A simple life, a beautiful death"),
-        code("money", "weapons_stealth", "Death is silence"),
-        code("money", "weapons_gunslinger", "History is written by fools"),
-        printed("money", "weapons_heavy", "Greed is American virtue"),
-        printed("money", "ammo", "Abundance is the dullest desire"),
         code("wanted", "wanted_down", "You want freedom"),
         code("wanted", "bounty_clear", "You want everyone to go away"),
         code("wanted", "wanted_up", "You want punishment"),
         printed("wanted", "honor_max", "Virtue unearned is not virtue"),
         code("wanted", "honor_reset", "Balance. All is balance"),
         code("wanted", "honor_min", "You revel in your disgrace, I see"),
+        code("horses", "horse_random", "You want something new"),
         code("horses", "horse_race", "Run! Run! Run!"),
         code("horses", "horse_superior", "You want more than you have"),
         code("horses", "horse_call", "Better than my dog"),
@@ -108,6 +118,8 @@ pub static RDR2: Typed = Typed {
         printed("horses", "horse_war", "You are a beast built for war"),
         code("horses", "wagon", "The best of the old ways"),
         code("horses", "buggy", "Keep your dreams light"),
+        code("horses", "wagon_simple", "Keep your dreams simple"),
+        printed("horses", "wagon_circus", "Would you be happier as a clown?"),
         code("world", "recipes", "Eat of knowledge"),
         code("world", "camp", "Share"),
         code("world", "outfits", "Vanity. All is vanity"),
@@ -159,6 +171,12 @@ mod tests {
                 assert_eq!(typed.code(code.id), Some(code), "{}", code.id);
             }
         }
+    }
+
+    #[test]
+    fn has_every_code_of_the_games() {
+        assert_eq!(GTA_V.codes.len(), 34);
+        assert_eq!(RDR2.codes.len(), 37);
     }
 
     #[test]

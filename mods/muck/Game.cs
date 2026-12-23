@@ -15,6 +15,7 @@ namespace TabeshCheats
     public class State
     {
         public bool Enabled, God, Stamina, OneHit, AlwaysDay;
+        public bool InfiniteJumps, Arrows, FreeChests, FreeCraft;
         public float Speed = 1f, Jump = 1f;
         public List<Action> Actions = new List<Action>();
 
@@ -37,6 +38,10 @@ namespace TabeshCheats
                 Stamina = Flag(root, "stamina"),
                 OneHit = Flag(root, "one_hit"),
                 AlwaysDay = Flag(root, "always_day"),
+                InfiniteJumps = Flag(root, "infinite_jumps"),
+                Arrows = Flag(root, "arrows"),
+                FreeChests = Flag(root, "free_chests"),
+                FreeCraft = Flag(root, "free_craft"),
                 Speed = Factor(root, "speed"),
                 Jump = Factor(root, "jump"),
             };
@@ -188,9 +193,11 @@ namespace TabeshCheats
         public void Apply(State state)
         {
             bool on = state.Enabled;
-            // Nothing switched on and nothing to put back. One hit is not here:
-            // its patch on the game reads the state by itself.
+            // Nothing switched on and nothing to put back. One hit, free chests
+            // and free crafting are not here: their patches on the game read the
+            // state by themselves.
             if (!changed && !(on && (state.God || state.Stamina || state.AlwaysDay ||
+                                     state.InfiniteJumps || state.Arrows ||
                                      state.Speed != 1f || state.Jump != 1f)))
             {
                 return;
@@ -211,6 +218,13 @@ namespace TabeshCheats
                 Set(player, "hunger", Get(player, "maxHunger"));
             }
             Move(on ? state.Speed : 1f, on ? state.Jump : 1f);
+            // Jumps left in the air; the game counts them again on landing.
+            if (on && state.InfiniteJumps)
+            {
+                var movement = Instance("PlayerMovement");
+                if (movement != null) Set(movement, "jumps", 2);
+            }
+            if (on && state.Arrows) KeepArrows();
             if (on && state.AlwaysDay) SetStatic("DayCycle", "time", 0.25f);
         }
 
@@ -250,6 +264,16 @@ namespace TabeshCheats
                 case "morning":
                     SetStatic("DayCycle", "time", 0.25f);
                     return "Daytime";
+                case "night":
+                    SetStatic("DayCycle", "time", 0.75f);
+                    return "Night";
+                case "kill_all":
+                    return "Killed " + KillEnemies() + " enemies";
+                case "best_gear":
+                    return "Added " + GiveBestGear() + " items";
+                case "all_powerups":
+                    GiveEveryPowerup();
+                    return "One of every power-up";
                 default:
                     return "Unknown cheat";
             }
@@ -257,13 +281,98 @@ namespace TabeshCheats
 
         void GiveCoins(int amount)
         {
-            var items = Instance("ItemManager");
+            var coin = Call(Instance("ItemManager"), "GetItemByName", "Coin");
+            if (coin != null) Give(coin, amount);
+        }
+
+        bool Give(object item, int amount)
+        {
             var bag = Instance("InventoryUI");
-            var coin = Call(items, "GetItemByName", "Coin");
-            if (bag == null || coin == null) return;
-            var copy = create(coin.GetType());
-            Call(copy, "Copy", coin, amount);
+            if (bag == null) return false;
+            var copy = create(item.GetType());
+            Call(copy, "Copy", item, amount);
             Call(bag, "AddItemToInventory", copy);
+            return true;
+        }
+
+        /// The strongest weapon, tool, arrow, armour piece and food the game
+        /// has, judged by their numbers rather than by name.
+        int GiveBestGear()
+        {
+            var all = Get(Instance("ItemManager"), "allItems") as IDictionary;
+            if (all == null) return 0;
+            var best = new SortedDictionary<string, object>();
+            var scores = new Dictionary<string, float>();
+            foreach (var item in all.Values)
+            {
+                string type = Get(item, "type").ToString(), tag = Get(item, "tag").ToString();
+                string slot, stat;
+                if (tag == "Helmet" || tag == "Torso" || tag == "Legs" || tag == "Feet") { slot = tag; stat = "armor"; }
+                else if (tag == "Arrow") { slot = tag; stat = "attackDamage"; }
+                else if (type == "Sword" || type == "Bow") { slot = type; stat = "attackDamage"; }
+                else if (type == "Axe" || type == "Pickaxe") { slot = type; stat = "resourceDamage"; }
+                else if (type == "Food") { slot = type; stat = "heal"; }
+                else continue;
+                float score = Convert.ToSingle(Get(item, stat));
+                if (scores.ContainsKey(slot) && scores[slot] >= score) continue;
+                scores[slot] = score;
+                best[slot] = item;
+            }
+            int given = 0;
+            foreach (var item in best.Values)
+            {
+                if (Give(item, (bool)Get(item, "stackable") ? (int)Get(item, "max") : 1)) given++;
+            }
+            return given;
+        }
+
+        int KillEnemies()
+        {
+            var mobs = Get(Instance("MobManager"), "mobs") as IDictionary;
+            if (mobs == null) return 0;
+            int killed = 0;
+            // A copy: the dead leave the list.
+            var list = new List<object>();
+            foreach (var mob in mobs.Values) list.Add(mob);
+            foreach (var mob in list)
+            {
+                if (mob == null || mob.Equals(null)) continue;
+                var kind = Get(mob, "mobType");
+                // Villagers and animals are not enemies, as the game counts them.
+                if (Get(kind, "behaviour").ToString() == "Neutral" || (string)Get(kind, "name") == "Woodman") continue;
+                var target = Get(mob, "hitable");
+                var position = Get(Get(mob, "transform"), "position");
+                // Bosses take at most a part of their health from one hit.
+                float part = Convert.ToSingle(Get(target, "maxFractionHit") ?? 0f);
+                int hits = part > 0f ? Math.Min(100, (int)Math.Ceiling(1f / part) + 1) : 1;
+                for (int i = 0; i < hits; i++) Call(target, "Hit", 1000000, 100f, 0, position, 0);
+                killed++;
+            }
+            return killed;
+        }
+
+        void KeepArrows()
+        {
+            var cell = Get(Instance("InventoryUI"), "arrows");
+            var arrows = Get(cell, "currentItem");
+            if (arrows == null || arrows.Equals(null) || (int)Get(arrows, "amount") >= (int)Get(arrows, "max")) return;
+            Set(arrows, "amount", Get(arrows, "max"));
+            Call(cell, "UpdateCell");
+        }
+
+        void GiveEveryPowerup()
+        {
+            var owned = (int[])Get(Instance("PowerupInventory"), "powerups");
+            if (owned == null) return;
+            for (int id = 0; id < owned.Length; id++) AddPowerup(owned, id);
+            Call(Instance("PlayerStatus"), "UpdateStats");
+        }
+
+        void AddPowerup(int[] owned, int id)
+        {
+            owned[id]++;
+            var panel = Instance("PowerupUI");
+            if (panel != null) Call(panel, "AddPowerup", id);
         }
 
         int FillStacks()
@@ -288,14 +397,8 @@ namespace TabeshCheats
         {
             var inventory = Instance("PowerupInventory");
             var owned = (int[])Get(inventory, "powerups");
-            var panel = Instance("PowerupUI");
             if (owned == null || owned.Length == 0) return;
-            for (int i = 0; i < count; i++)
-            {
-                int id = random.Next(owned.Length);
-                owned[id]++;
-                if (panel != null) Call(panel, "AddPowerup", id);
-            }
+            for (int i = 0; i < count; i++) AddPowerup(owned, random.Next(owned.Length));
             Call(Instance("PlayerStatus"), "UpdateStats");
         }
 
