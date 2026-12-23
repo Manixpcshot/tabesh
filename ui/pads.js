@@ -229,8 +229,61 @@ function redrawPads() {
   renderStats();
 }
 
+const deadKey = (pad) => `pads.dead.${pad.vid}:${pad.pid}`;
+const deadzoneOf = (pad) => Math.min(40, Math.max(0, Number(localStorage.getItem(deadKey(pad))) || 0));
+
 const emulate = (pad, target) =>
-  padDo("emulate", () => call("pads_emulate", { id: pad.id, target, mapping: mappingOf(pad) }));
+  padDo("emulate", () =>
+    call("pads_emulate", { id: pad.id, target, mapping: mappingOf(pad), deadzone: deadzoneOf(pad) }),
+  );
+
+/** Trying the motors, the light bar, and how much of each stick to ignore. */
+function feelCard(pad) {
+  const sony = pad.kind === "dualsense" || pad.kind === "dualshock4";
+  const motors = sony || pad.kind === "xbox";
+  const busy = pads.busy !== "";
+  const light = (value) => {
+    const color = [1, 3, 5].map((at) => parseInt(value.slice(at, at + 2), 16));
+    call("pads_light", { id: pad.id, color }).catch(() => {});
+  };
+  return h(
+    "section",
+    { className: "tool-card" },
+    h("h3", {}, t("pads.feelTitle")),
+    motors
+      ? h(
+          "button",
+          { type: "button", disabled: busy, onclick: () => padDo("rumble", () => call("pads_rumble", { id: pad.id })) },
+          t("pads.rumble"),
+        )
+      : null,
+    sony
+      ? row(
+          t("pads.light"),
+          h("input", {
+            type: "color",
+            value: "#0040ff",
+            "aria-label": t("pads.light"),
+            onchange: (e) => light(e.target.value),
+          }),
+        )
+      : null,
+    pad.targets.length
+      ? row(
+          t("pads.deadzone"),
+          select(
+            [0, 5, 8, 10, 15, 20, 25, 30].map((v) => [String(v), `${v}%`]),
+            String(deadzoneOf(pad)),
+            (value) => {
+              localStorage.setItem(deadKey(pad), value);
+              if (pad.emulating) emulate(pad, pad.emulating);
+            },
+          ),
+          t("pads.deadzoneHint"),
+        )
+      : null,
+  );
+}
 
 function virtualCard(pad) {
   const busy = pads.busy !== "";
@@ -454,6 +507,7 @@ function renderPads() {
           h("div", {}, padFacts(pad), h("p", { className: "hint" }, t(`pads.reason.${pad.verdict.reason}`))),
         ),
       ),
+      feelCard(pad),
       virtualCard(pad),
       pad.needs_mapping && pad.targets.length ? mappingCard(pad) : null,
     );

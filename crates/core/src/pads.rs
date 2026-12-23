@@ -224,6 +224,101 @@ impl Mapping {
     }
 }
 
+/// Both sticks with their middle `percent` ignored, and the rest stretched so
+/// that the edge is still reached.
+pub fn deadzone(mut input: Input, percent: u8) -> Input {
+    let dead = f32::from(percent.min(90)) / 100.0;
+    for (x, y) in [
+        (&mut input.lx, &mut input.ly),
+        (&mut input.rx, &mut input.ry),
+    ] {
+        let reach = x.hypot(*y);
+        let scale = if dead == 0.0 {
+            1.0
+        } else if reach <= dead {
+            0.0
+        } else {
+            (reach - dead) / (1.0 - dead) / reach
+        };
+        *x = (*x * scale).clamp(-1.0, 1.0);
+        *y = (*y * scale).clamp(-1.0, 1.0);
+    }
+    input
+}
+
+/// Something to make a Sony controller do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// The strengths of the heavy and the light motor.
+    Rumble(u8, u8),
+    Light([u8; 3]),
+}
+
+/// CRC-32 as zlib computes it, which Sony's Bluetooth reports end with.
+fn crc32(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(!0u32, |mut crc, &byte| {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+        crc
+    })
+}
+
+/// The output report that does it, following Linux's `hid-playstation`.
+/// `sequence` counts the reports sent to a DualSense over Bluetooth.
+pub fn output_report(dualsense: bool, bluetooth: bool, output: Output, sequence: u8) -> Vec<u8> {
+    // Where the part both connections share begins, and the report's length.
+    let (mut report, at) = match (dualsense, bluetooth) {
+        (false, false) => (vec![0; 32], 1),
+        (false, true) => (vec![0; 78], 3),
+        (true, false) => (vec![0; 48], 1),
+        (true, true) => (vec![0; 78], 3),
+    };
+    report[0] = match (dualsense, bluetooth) {
+        (false, false) => 0x05,
+        (false, true) => 0x11,
+        (true, false) => 0x02,
+        (true, true) => 0x31,
+    };
+    if bluetooth {
+        if dualsense {
+            report[1] = sequence << 4;
+            report[2] = 0x10;
+        } else {
+            report[1] = 0xC0;
+        }
+    }
+    let common = &mut report[at..];
+    match (dualsense, output) {
+        (false, Output::Rumble(heavy, light)) => {
+            common[0] = 0x01;
+            (common[3], common[4]) = (light, heavy);
+        }
+        (false, Output::Light(color)) => {
+            common[0] = 0x02;
+            common[5..8].copy_from_slice(&color);
+        }
+        (true, Output::Rumble(heavy, light)) => {
+            common[0] = 0x03;
+            (common[2], common[3]) = (light, heavy);
+        }
+        (true, Output::Light(color)) => {
+            common[1] = 0x04;
+            // Ends the start-up animation, which would hide the colour.
+            (common[38], common[41]) = (0x02, 0x02);
+            common[44..47].copy_from_slice(&color);
+        }
+    }
+    if bluetooth {
+        let mut checked = vec![0xA2];
+        checked.extend_from_slice(&report[..74]);
+        let crc = crc32(&checked).to_le_bytes();
+        report[74..].copy_from_slice(&crc);
+    }
+    report
+}
+
 /// The input report of a virtual DualShock 4, as ViGEmBus takes it.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -618,5 +713,23 @@ mod tests {
         assert_eq!(other(0x0079, "USB Gamepad"), "generic");
         assert_eq!(other(0x2DC8, "Pro 2"), "brand");
         assert_eq!(other(0x1234, "TSCO TG 170"), "brand");
+    }
+
+    #[test]
+    fn ignores_the_middle_of_a_stick() {
+        let at = |lx| deadzone(Input { lx, ..Input::default() }, 20).lx;
+        assert_eq!((at(0.1), at(1.0), at(-1.0)), (0.0, 1.0, -1.0));
+        assert!((at(0.6) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn builds_output_reports() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let usb = output_report(true, false, Output::Light([1, 2, 3]), 0);
+        assert_eq!((usb.len(), usb[0], usb[2], &usb[45..48]), (48, 2, 4, &[1, 2, 3][..]));
+        let wireless = output_report(false, true, Output::Rumble(200, 100), 0);
+        assert_eq!(wireless.len(), 78);
+        assert_eq!((wireless[3], wireless[6], wireless[7]), (1, 100, 200));
+        assert_ne!(wireless[74..], [0; 4]);
     }
 }

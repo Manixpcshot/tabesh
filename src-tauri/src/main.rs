@@ -211,6 +211,8 @@ fn main() {
             pads::pads_input,
             pads::pads_measure,
             pads::pads_emulate,
+            pads::pads_rumble,
+            pads::pads_light,
             pads::pads_stop,
             pads::pads_driver,
         ])

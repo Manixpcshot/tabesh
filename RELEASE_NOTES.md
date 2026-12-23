@@ -6,6 +6,7 @@
 - Lights: save the current lighting as a profile, and let a game switch to one while it runs.
 - Cleaner: browser caches can be cleared (passwords and history stay).
 - Benchmark: press Ctrl+Shift+B in a game to record every frame, then see the averages and a frame-time graph on the Stats page (CSV included).
+- Controllers: test the rumble, colour a PlayStation light bar, and set a stick deadzone for the virtual controller.
 
 ## تازه‌ها
 - کتابخانه: بازی‌های Steam، Epic، GOG، Ubisoft، EA و Xbox خودشان اضافه می‌شوند (در تنظیمات ← بازی‌ها می‌شود خاموشش کرد).
@@ -15,3 +16,4 @@
 - نورپردازی: نور فعلی را به‌صورت پروفایل ذخیره کنید و بگذارید هر بازی هنگام اجرا پروفایل خودش را بیاورد.
 - پاک‌سازی: حافظهٔ موقت مرورگرها پاک می‌شود (رمزها و تاریخچه می‌مانند).
 - بنچمارک: در بازی Ctrl+Shift+B بزنید تا همهٔ فریم‌ها ثبت شوند، سپس میانگین‌ها و نمودار زمان فریم را در صفحهٔ آمار ببینید (همراه CSV).
+- دسته‌ها: لرزش را آزمایش کنید، رنگ نوار نور دستهٔ PlayStation را عوض کنید و برای دستهٔ مجازی ناحیهٔ بی‌اثر استیک بگذارید.
