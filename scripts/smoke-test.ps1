@@ -623,6 +623,11 @@ try {
         }
         Start-Sleep 1
         Save-Screenshot 'control-fans'
+        Clear-Content $rgbLog
+        Invoke-Button 'Turn the lights back on'
+        Wait-Until 'the board gets an effect again' {
+            (Get-Content $rgbLog -ErrorAction SilentlyContinue) -match '^1101 0 '
+        }
     }
     finally {
         Stop-Process $fake -Force -ErrorAction SilentlyContinue

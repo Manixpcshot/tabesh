@@ -8,6 +8,11 @@ use std::io::{self, Read, Write};
 
 pub const PORT: u16 = 6742;
 const VERSION: u32 = 4;
+/// OpenRGB's device type of a motherboard.
+const MOTHERBOARD: i32 = 0;
+/// Lights assumed on an addressable header nobody has counted. Data past the
+/// end of a shorter chain is simply ignored by it.
+const HEADER_LEDS: u32 = 120;
 /// Far above any real answer; guards against something else on the port.
 const LIMIT: usize = 4 << 20;
 
@@ -167,21 +172,41 @@ impl<S: Read + Write> Client<S> {
         (0..count).map(|index| self.device(index)).collect()
     }
 
+    /// Gives every addressable header of a motherboard some lights. OpenRGB
+    /// starts them at none, and then leaves whatever is plugged in (usually
+    /// the case fans) dark. `true` if the device changed and must be read again.
+    pub fn wake(&mut self, index: u32, device: &Device) -> io::Result<bool> {
+        if device.kind != MOTHERBOARD {
+            return Ok(false);
+        }
+        let mut woke = false;
+        for (zone, found) in (0..).zip(&device.zones) {
+            if found.leds == 0 && found.max > found.min {
+                self.resize(index, zone, HEADER_LEDS.clamp(found.min, found.max))?;
+                woke = true;
+            }
+        }
+        Ok(woke)
+    }
+
     /// Lights the whole device in one steady colour. `false` if it has no way
     /// to show a chosen colour.
     pub fn set_color(&mut self, index: u32, device: &Device, color: Color) -> io::Result<bool> {
-        let named = |name: &str, flag: u32| {
-            device
-                .modes
-                .iter()
-                .position(|m| m.name.eq_ignore_ascii_case(name) && m.flags & flag != 0)
-        };
+        let fixed = device
+            .modes
+            .iter()
+            .position(|m| m.name.eq_ignore_ascii_case("Static") && m.flags & MODE_COLOR != 0);
+        // A motherboard's own steady mode also reaches lights that its
+        // light-by-light mode leaves dark.
+        if let Some(at) = fixed.filter(|_| device.kind == MOTHERBOARD) {
+            self.set_mode(index, device, at, Some(color), Some(100), None)?;
+            return Ok(true);
+        }
         if self.light_by_light(index, device)? {
             self.update_leds(index, &vec![color; device.colors.len()])?;
             return Ok(true);
         }
-        let Some(at) = named("Static", MODE_COLOR)
-            .or_else(|| device.modes.iter().position(|m| m.flags & MODE_COLOR != 0))
+        let Some(at) = fixed.or_else(|| device.modes.iter().position(|m| m.flags & MODE_COLOR != 0))
         else {
             return Ok(false);
         };
@@ -205,12 +230,50 @@ impl<S: Read + Write> Client<S> {
             return Ok(false);
         }
         let count = u16::try_from(found.leds).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let before = device.modes.get(device.active);
+        // Coming from an effect, a steady colour or "off", the other lights
+        // have nothing of their own to keep and would go dark.
+        if !before.is_some_and(|m| m.color_mode == COLORS_PER_LED) {
+            let rest = before
+                .filter(|m| m.color_mode == COLORS_MODE)
+                .and_then(|m| m.colors.first().copied())
+                .filter(|kept| *kept != [0; 3])
+                .unwrap_or(color);
+            let first: usize = device.zones[..zone as usize]
+                .iter()
+                .map(|z| z.leds as usize)
+                .sum();
+            let mut all = vec![rest; device.colors.len()];
+            for light in all.iter_mut().skip(first).take(count.into()) {
+                *light = color;
+            }
+            self.update_leds(index, &all)?;
+            return Ok(true);
+        }
         let mut data = Vec::new();
         data.extend((10 + 4 * u32::from(count)).to_le_bytes());
         data.extend(zone.to_le_bytes());
         put_colors(&mut data, &vec![color; count.into()]);
         self.send(index, UPDATE_ZONE_LEDS, &data)?;
         Ok(true)
+    }
+
+    /// Brings dark lights back: the device's own moving rainbow, which needs
+    /// nothing from us afterwards, or else plain white.
+    pub fn revive(&mut self, index: u32, device: &Device) -> io::Result<bool> {
+        const EFFECTS: [&str; 4] = ["Rainbow Wave", "Rainbow", "Color Cycle", "Spectrum Cycle"];
+        let effect = EFFECTS.iter().find_map(|name| {
+            device
+                .modes
+                .iter()
+                .position(|m| m.name.eq_ignore_ascii_case(name))
+        });
+        match effect {
+            Some(at) => self
+                .set_mode(index, device, at, None, Some(100), None)
+                .map(|()| true),
+            None => self.set_color(index, device, [255; 3]),
+        }
     }
 
     /// Switches to the mode in which each light takes its own colour, if any.
@@ -229,6 +292,10 @@ impl<S: Read + Write> Client<S> {
         };
         let mut mode = device.modes[at].clone();
         mode.color_mode = COLORS_PER_LED;
+        // Left at its lowest, "on" would look like "off".
+        if mode.flags & HAS_BRIGHTNESS != 0 && mode.brightness == mode.brightness_min {
+            mode.brightness = mode.brightness_max;
+        }
         self.update_mode(index, at, &mode)?;
         Ok(true)
     }
@@ -586,6 +653,27 @@ mod tests {
         let data = &packets[1].1;
         assert_eq!(data.len(), 10 + 18 * 4);
         assert_eq!(data[..14], [82, 0, 0, 0, 1, 0, 0, 0, 18, 0, 1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn wakes_uncounted_headers() {
+        let mut device = parse(BOARD).unwrap();
+        let mut client = client(Vec::new());
+        assert!(!client.wake(0, &device).unwrap());
+        device.zones[1].leds = 0;
+        assert!(client.wake(0, &device).unwrap());
+        assert_eq!(sent(&client), [(RESIZE_ZONE, vec![1, 0, 0, 0, 120, 0, 0, 0])]);
+    }
+
+    #[test]
+    fn a_header_colour_after_an_effect_darkens_nothing() {
+        let mut device = parse(BOARD).unwrap();
+        device.active = 1; // Rainbow.
+        let mut client = client(Vec::new());
+        assert!(client.set_zone_color(0, &device, 1, [1, 2, 3]).unwrap());
+        let packets = sent(&client);
+        assert_eq!(packets[1].0, UPDATE_LEDS);
+        assert_eq!(packets[1].1[..10], [82, 0, 0, 0, 19, 0, 1, 2, 3, 0]);
     }
 
     #[test]

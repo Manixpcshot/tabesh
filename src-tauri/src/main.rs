@@ -127,6 +127,7 @@ fn main() {
             rgb::rgb_mode,
             rgb::rgb_resize,
             rgb::rgb_zone,
+            rgb::rgb_revive,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")
