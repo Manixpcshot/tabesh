@@ -1421,6 +1421,9 @@ function cheatPanel(game) {
 function cheatsTab() {
   const game = gameById(state.game);
   if (game.cheats) return cheatPanel(game);
+  if (game.id === "cs2") {
+    return h("div", { className: "soon" }, h("strong", {}, t("cheats.none")));
+  }
   return h(
     "div",
     { className: "soon" },
@@ -1804,6 +1807,8 @@ function showPage(page) {
   renderSettings();
   renderGame();
   renderPlaytime();
+  renderControl();
+  loadRgb();
 }
 
 function openSettings(section) {
@@ -1858,6 +1863,7 @@ async function reload() {
   await load();
   renderSettings();
   renderGame();
+  renderControl();
 }
 
 async function refresh() {

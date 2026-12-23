@@ -13,6 +13,7 @@ mod menu;
 mod monitor;
 mod overlay;
 mod playtime;
+mod rgb;
 mod rtss;
 mod screen;
 mod sensors;
@@ -104,6 +105,13 @@ fn main() {
             commands::set_fill_screen,
             commands::setup_rtss,
             updater::open_rtss_page,
+            rgb::rgb_view,
+            rgb::rgb_install,
+            rgb::rgb_start,
+            rgb::rgb_color,
+            rgb::rgb_off,
+            rgb::rgb_mode,
+            rgb::rgb_resize,
         ])
         .build(tauri::generate_context!())
         .expect("failed to start Tabesh")
