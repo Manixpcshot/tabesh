@@ -282,7 +282,11 @@ function lightCard({ name, note, light, offLabel, onColor, onOff }, ...more) {
   );
 }
 
-function deviceCard(device) {
+function deviceCard(device, title, about) {
+  // Its light-by-light mode leaves a steady board dark, so it is not offered.
+  const offered = device.modes
+    .map((m, at) => ({ m, at }))
+    .filter(({ m, at }) => !device.steady || at === device.active || !/^direct$/i.test(m.name));
   const index = device.index;
   const mode = device.modes[device.active];
   const set = (change) =>
@@ -303,14 +307,14 @@ function deviceCard(device) {
             min: 0,
             max: 100,
             value: mode[key],
-            "aria-label": `${t(`control.${key}`)} – ${device.name}`,
+            "aria-label": `${t(`control.${key}`)} – ${title ?? device.name}`,
             onchange: (e) => set({ [key]: Number(e.target.value) }),
           }),
         );
   return lightCard(
     {
-      name: device.name,
-      note: [t(`control.kind.${device.kind}`), device.vendor].filter(Boolean).join(" · "),
+      name: title ?? device.name,
+      note: about ?? [t(`control.kind.${device.kind}`), device.vendor].filter(Boolean).join(" · "),
       light: device.color,
       onColor: (color) => rgbDo("rgb_color", { index, color }),
       onOff: () => rgbDo("rgb_off", { index }),
@@ -321,10 +325,10 @@ function deviceCard(device) {
           h(
             "select",
             {
-              "aria-label": `${t("control.effect")} – ${device.name}`,
+              "aria-label": `${t("control.effect")} – ${title ?? device.name}`,
               onchange: (e) => rgbDo("rgb_mode", { index, mode: e.target.value }),
             },
-            device.modes.map((m, at) => h("option", { value: m.name, selected: at === device.active }, m.name)),
+            offered.map(({ m, at }) => h("option", { value: m.name, selected: at === device.active }, m.name)),
           ),
         )
       : null,
@@ -347,8 +351,13 @@ function reviveButton(index) {
   );
 }
 
-/** The motherboard's ARGB headers: one colour for all, then each by itself. */
+/**
+ * The motherboard's ARGB headers. A steady board takes one colour or effect
+ * for all of them; others get one for all, then each header by itself.
+ */
 function headerCards(headers) {
+  const board = headers[0].device;
+  if (board.steady) return [deviceCard(board, t("control.allFans"), t("control.together"))];
   const color = async (list, value) => {
     for (const { device, at } of list) await rgbDo("rgb_zone", { index: device.index, zone: at, color: value });
   };
@@ -408,7 +417,9 @@ function allCards() {
     rgbDo("rgb_color", { index: null, color: value });
   };
   // Effects any of the parts has, by name.
-  const effects = [...new Set(devices.flatMap((d) => d.modes.map((m) => m.name)))];
+  const effects = [...new Set(devices.flatMap((d) => d.modes.map((m) => m.name)))].filter(
+    (name) => !/^direct$/i.test(name),
+  );
   return [
     reviveButton(null),
     lightCard(
@@ -474,7 +485,7 @@ function partCards(part) {
   if (part === "all") return allCards();
   const headers = part === "case" ? rgbHeaders() : [];
   const own = devicesOf(part);
-  const cards = [...(headers.length ? headerCards(headers) : []), ...own.map(deviceCard)];
+  const cards = [...(headers.length ? headerCards(headers) : []), ...own.map((device) => deviceCard(device))];
   if (!cards.length) return [previewCard(part)];
   // Whatever holds these lights: the device itself, or the headers' board.
   const holder = own[0] ?? headers[0]?.device;

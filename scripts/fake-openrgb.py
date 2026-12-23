@@ -55,6 +55,7 @@ DEVICES = [
             mode("Direct", PER_LED, 1),
             mode("Rainbow", SPEED | BRIGHTNESS, 0, speed=5, brightness=50),
             mode("Off", 0, 0),
+            mode("Static", MODE_COLOR, 2),
         ],
         [zone("Chipset", 1, 1, 1), zone("ARGB Header 1", 0, 120, 18)],
         19,
