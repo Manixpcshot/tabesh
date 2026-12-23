@@ -80,6 +80,8 @@ pub struct Preferences {
     pub restore_after_game: bool,
     /// Library order: `default`, `name`, `played` or `recent`.
     pub library_sort: String,
+    /// Free memory by itself: `off`, `game` (as one starts) or `always`.
+    pub ram_auto: String,
 }
 
 impl Preferences {
@@ -117,6 +119,7 @@ impl Default for Preferences {
             start_minimized: false,
             restore_after_game: true,
             library_sort: "default".into(),
+            ram_auto: "off".into(),
         }
     }
 }

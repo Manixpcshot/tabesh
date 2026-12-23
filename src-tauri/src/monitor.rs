@@ -1,5 +1,6 @@
 //! Background thread that keeps install and running status up to date.
 
+use crate::clean;
 use crate::state::Shared;
 use crate::windows;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
         let mut tick = 0u32;
         loop {
             let processes = list_processes(&mut system);
+            let mut started = false;
             for &game in catalog() {
                 let detection = tick
                     .is_multiple_of(DETECT_EVERY)
@@ -33,12 +35,14 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
                 }
                 let mut games = shared.games();
                 let state = games.entry(game.id()).or_default();
+                started |= state.pids.is_empty() && !pids.is_empty();
                 state.since = (!pids.is_empty()).then(|| state.since.unwrap_or_else(Instant::now));
                 state.pids = pids;
                 if let Some(detection) = detection {
                     state.detection = detection;
                 }
             }
+            clean::automatic(&shared, started);
             tick = tick.wrapping_add(1);
             thread::sleep(PROCESS_INTERVAL);
         }

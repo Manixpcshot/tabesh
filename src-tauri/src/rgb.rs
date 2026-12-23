@@ -9,8 +9,10 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use tabesh_core::effects;
 use tabesh_core::rgb::{kind_name, Client, Color, Device, Mode, PORT};
 
 #[derive(Serialize)]
@@ -229,6 +231,8 @@ fn apply(
         None => (0..client.count().map_err(failed)?).collect(),
     };
     let mut unable = 0;
+    // Whatever Tabesh was animating there gives way.
+    stop(&indices);
     for index in indices {
         let mut device = client.device(index).map_err(failed)?;
         if client.wake(index, &device).map_err(failed)? {
@@ -346,6 +350,7 @@ pub async fn rgb_resize(index: u32, zone: u32, leds: u32) -> Result<usize, Strin
         let mut client = connect().map_err(failed)?;
         let device = client.device(index).map_err(failed)?;
         let found = device.zones.get(zone as usize).ok_or("rgb_failed")?;
+        stop(&[index]);
         client
             .resize(index, zone, leds.clamp(found.min, found.max))
             .map_err(failed)?;
@@ -354,6 +359,120 @@ pub async fn rgb_resize(index: u32, zone: u32, leds: u32) -> Result<usize, Strin
         restore(&mut client, index, &device).map_err(failed)?;
         client.count().map_err(failed)?;
         Ok(0)
+    })
+    .await
+}
+
+/// An effect Tabesh is drawing on one device.
+struct Job {
+    index: u32,
+    device: Device,
+    per_light: bool,
+    style: String,
+    palette: Vec<Color>,
+    brightness: u8,
+}
+
+struct Engine {
+    jobs: Vec<Job>,
+    running: bool,
+}
+
+static ENGINE: Mutex<Engine> = Mutex::new(Engine {
+    jobs: Vec::new(),
+    running: false,
+});
+
+fn engine() -> MutexGuard<'static, Engine> {
+    ENGINE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn stop(indices: &[u32]) {
+    engine().jobs.retain(|job| !indices.contains(&job.index));
+}
+
+/// Draws the effects until none is left. They last only while Tabesh runs.
+fn animate() {
+    let began = Instant::now();
+    let mut client = connect();
+    loop {
+        {
+            // Held while drawing, so a stopped effect cannot paint once more.
+            let mut engine = engine();
+            let seconds = began.elapsed().as_secs_f32();
+            let drawn = client.as_mut().is_ok_and(|client| {
+                engine.jobs.iter().all(|job| {
+                    let count = if job.per_light {
+                        job.device.colors.len()
+                    } else {
+                        1
+                    };
+                    effects::frame(&job.style, &job.palette, count, seconds, job.brightness)
+                        .is_some_and(|colors| {
+                            client
+                                .draw(job.index, &job.device, job.per_light, &colors)
+                                .is_ok()
+                        })
+                }) && client.count().is_ok()
+            });
+            if !drawn {
+                engine.jobs.clear();
+            }
+            if engine.jobs.is_empty() {
+                engine.running = false;
+                return;
+            }
+        }
+        thread::sleep(Duration::from_millis(80));
+    }
+}
+
+/// Starts one of Tabesh's own effects (see `tabesh_core::effects`) on these
+/// devices. The answer is how many could not show it.
+#[tauri::command]
+pub async fn rgb_effect(
+    indices: Vec<u32>,
+    style: String,
+    palette: Vec<String>,
+    brightness: u8,
+) -> Result<usize, String> {
+    let palette = palette
+        .iter()
+        .take(8)
+        .map(|color| parse_color(color))
+        .collect::<Result<Vec<_>, _>>()?;
+    effects::frame(&style, &palette, 1, 0.0, brightness).ok_or("rgb_failed")?;
+    blocking(move || {
+        let failed = |_| "rgb_failed".to_string();
+        let mut client = connect().map_err(failed)?;
+        stop(&indices);
+        let mut unable = 0;
+        for index in indices {
+            let mut device = client.device(index).map_err(failed)?;
+            if client.wake(index, &device).map_err(failed)? {
+                thread::sleep(Duration::from_millis(400));
+                device = client.device(index).map_err(failed)?;
+            }
+            let Some(per_light) = client.prepare(index, &device).map_err(failed)? else {
+                unable += 1;
+                continue;
+            };
+            engine().jobs.push(Job {
+                index,
+                device,
+                per_light,
+                style: style.clone(),
+                palette: palette.clone(),
+                brightness,
+            });
+        }
+        client.count().map_err(failed)?;
+        let mut engine = engine();
+        if !engine.running && !engine.jobs.is_empty() {
+            engine.running = true;
+            thread::spawn(animate);
+        }
+        Ok(unable)
     })
     .await
 }

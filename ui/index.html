@@ -17,6 +17,8 @@
         <button type="button" data-page="library" data-i18n="nav.library"></button>
         <button type="button" data-page="playtime" data-i18n="nav.playtime"></button>
         <button type="button" data-page="control" data-i18n="nav.control"></button>
+        <button type="button" data-page="cleaner" data-i18n="nav.cleaner"></button>
+        <button type="button" data-page="drives" data-i18n="nav.drives"></button>
         <button type="button" data-page="settings" data-i18n="nav.settings"></button>
       </nav>
       <div class="spacer" data-tauri-drag-region></div>
@@ -67,6 +69,10 @@
 
     <main id="control" class="page" hidden></main>
 
+    <main id="cleaner" class="page tools" hidden></main>
+
+    <main id="drives" class="page tools" hidden></main>
+
     <main id="settings" class="page" hidden>
       <aside></aside>
       <div class="panel"></div>
@@ -82,6 +88,8 @@
     <script src="common.js"></script>
     <script src="cheats.js"></script>
     <script src="control.js"></script>
+    <script src="effects.js"></script>
+    <script src="tools.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

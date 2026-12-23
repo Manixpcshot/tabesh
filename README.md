@@ -59,6 +59,13 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   (GPL-2.0). A 2D drawing of the case previews the colours; click a part to set it. Tabesh can install it with `winget`, along with the PawnIO driver, and starts its
   local server when asked (Windows asks for permission). Lights only, not fan speed; fans that
   only have a remote or button cannot be controlled.
+  Ready-made moving effects (breathing, rainbow, comet, Aurora, Lava and more, plus your own)
+  are drawn by Tabesh while it is open.
+- **Cleaner**: frees memory programs are not using (by hand, when a game starts or whenever
+  memory fills up) and empties temporary files, crash reports, caches and the Recycle Bin.
+- **Drives**: temperature, health and SMART readings of every drive, read with
+  [smartmontools](https://www.smartmontools.org) (GPL-2.0). Tabesh can install it with
+  `winget`; reading needs administrator rights, so Windows asks once per session.
 - **Library**: pin favourite games and sort by name, most played or recently played.
 - **Settings**: start with Windows (optionally minimised), come back after a game, and save,
   restore or reset your settings.

@@ -13,13 +13,10 @@ const RGB_PARTS = {
   other: [],
 };
 
-const RGB_PRESETS = ["#ff0000", "#ff6a00", "#ffc400", "#00ff44", "#00d0ff", "#0040ff", "#9b30ff", "#ffffff"];
-
 const rgb = {
   view: null,
   seen: "",
   busy: false,
-  all: "#00d0ff",
   timer: 0,
   part: "all",
   /** Colours tried on parts that were not found: shown in the drawing only. */
@@ -40,6 +37,12 @@ async function loadRgb() {
 
 /** Runs a command that changes lights or sets OpenRGB up, then looks again. */
 async function rgbDo(command, args, slow) {
+  // These take over from whatever was animating.
+  if (command === "rgb_off" || command === "rgb_mode" || command === "rgb_revive") {
+    for (const index of Object.keys(fx.running)) {
+      if (args.index === null || args.index === Number(index)) delete fx.running[index];
+    }
+  }
   if (slow) {
     rgb.busy = true;
     renderControl();
@@ -90,6 +93,11 @@ function lightOf(part, at = 0) {
   if (!device) {
     const color = rgb.preview[part];
     return { color, on: Boolean(color) && color !== "#000000" };
+  }
+  const running = fx.running[device.index];
+  if (running) {
+    const rainbow = running.style === "rainbow" || running.style === "cycle";
+    return { color: rainbow ? "#ff2a55" : running.palette[0], on: true, effect: rainbow ? "rainbow" : "pulse" };
   }
   const color = header?.zone.color ?? device.color;
   const mode = device.modes[device.active]?.name ?? "";
@@ -249,22 +257,6 @@ function colorInput(label, value, onpick) {
   });
 }
 
-function colorSwatches(onpick) {
-  return h(
-    "div",
-    { className: "swatches" },
-    RGB_PRESETS.map((color) =>
-      h("button", {
-        type: "button",
-        className: "swatch",
-        style: `--swatch: ${color}`,
-        "aria-label": color,
-        onclick: () => onpick(color),
-      }),
-    ),
-  );
-}
-
 /** One light's card: a name, a colour, and whatever else it can do. */
 function lightCard({ name, note, light, offLabel, onColor, onOff }, ...more) {
   return h(
@@ -285,7 +277,6 @@ function lightCard({ name, note, light, offLabel, onColor, onOff }, ...more) {
         h("button", { type: "button", onclick: onOff }, offLabel ?? t("control.off")),
       ),
     ),
-    colorSwatches(onColor),
     ...more,
   );
 }
@@ -359,13 +350,8 @@ function reviveButton(index) {
   );
 }
 
-/**
- * The motherboard's ARGB headers. A steady board takes one colour or effect
- * for all of them; others get one for all, then each header by itself.
- */
+/** The motherboard's ARGB headers: one colour for all, then each by itself. */
 function headerCards(headers) {
-  const board = headers[0].device;
-  if (board.steady) return [deviceCard(board, t("control.allFans"), t("control.together"))];
   const color = async (list, value) => {
     for (const { device, at } of list) await rgbDo("rgb_zone", { index: device.index, zone: at, color: value });
   };
@@ -417,90 +403,53 @@ function headerCards(headers) {
   ];
 }
 
-function allCards() {
-  const devices = rgbDevices();
-  if (!devices.length) return [previewCard("all")];
-  const color = (value) => {
-    rgb.all = value;
-    rgbDo("rgb_color", { index: null, color: value });
-  };
-  // Effects any of the parts has, by name.
-  const effects = [...new Set(devices.flatMap((d) => d.modes.map((m) => m.name)))].filter(
-    (name) => !/^direct$/i.test(name),
+function foundList(devices) {
+  return h(
+    "div",
+    { className: "rgb-found" },
+    devices.map((device) =>
+      h(
+        "button",
+        {
+          type: "button",
+          style: `--light: ${device.color}`,
+          "aria-label": device.name,
+          onclick: () => pickPart(partOfKind(device.kind)),
+        },
+        h("span", { className: "rgb-dot" }),
+        h("b", { dir: "auto" }, device.name),
+        h("small", {}, t(`control.part.${partOfKind(device.kind)}`)),
+      ),
+    ),
   );
-  return [
-    reviveButton(null),
-    lightCard(
-      {
-        name: t("control.all"),
-        light: rgb.all,
-        offLabel: t("control.allOff"),
-        onColor: color,
-        onOff: () => rgbDo("rgb_off", { index: null }),
-      },
-      row(
-        t("control.effect"),
-        h(
-          "select",
-          {
-            "aria-label": `${t("control.effect")} – ${t("control.all")}`,
-            onchange: (e) => e.target.value && rgbDo("rgb_mode", { index: null, mode: e.target.value }),
-          },
-          h("option", { value: "" }, t("control.choose")),
-          effects.map((name) => h("option", { value: name }, name)),
-        ),
-      ),
-    ),
-    h("h4", {}, t("control.found")),
-    h(
-      "div",
-      { className: "rgb-found" },
-      devices.map((device) =>
-        h(
-          "button",
-          {
-            type: "button",
-            style: `--light: ${device.color}`,
-            "aria-label": device.name,
-            onclick: () => pickPart(partOfKind(device.kind)),
-          },
-          h("span", { className: "rgb-dot" }),
-          h("b", { dir: "auto" }, device.name),
-          h("small", {}, t(`control.part.${partOfKind(device.kind)}`)),
-        ),
-      ),
-    ),
-  ];
 }
 
-/** For a part that was not found: its colour can still be tried in the drawing. */
-function previewCard(part) {
-  const paint = (color) => {
-    const parts = part === "all" ? Object.keys(RGB_PARTS) : [part];
-    for (const id of parts) rgb.preview[id] = color;
-    renderControl();
-  };
-  return lightCard({
-    name: t("control.previewOnly"),
-    note: t(rgb.view?.state === "ready" ? "control.notFound" : "control.notSetUp"),
-    light: rgb.preview[part] ?? "#000000",
-    onColor: paint,
-    onOff: () => paint("#000000"),
-  });
-}
-
+/** The effects, and under them what is particular to each device. */
 function partCards(part) {
-  if (part === "all") return allCards();
+  const devices = rgbDevices();
   const headers = part === "case" ? rgbHeaders() : [];
-  const own = devicesOf(part);
-  const cards = [...(headers.length ? headerCards(headers) : []), ...own.map((device) => deviceCard(device))];
-  if (!cards.length) return [previewCard(part)];
+  const own = part === "all" ? devices : devicesOf(part);
+  const cards = [effectStudio(part)];
+  if (!devices.length) return cards;
   // Whatever holds these lights: the device itself, or the headers' board.
-  const holder = own[0] ?? headers[0]?.device;
-  const same = new Set([...own, ...headers.map((header) => header.device)].map((d) => d.index));
-  cards.push(reviveButton(same.size === 1 ? holder.index : null));
+  const indices = targetsOf(part);
+  cards.push(reviveButton(part !== "all" && indices.length === 1 ? indices[0] : null));
   // Software only reaches the fans that are wired to the motherboard.
   if (part === "case" && headers.length) cards.push(h("p", { className: "hint" }, t("control.fansStuck")));
+  if (part === "all") {
+    cards.push(h("h4", {}, t("control.found")), foundList(devices));
+  } else {
+    cards.push(
+      h(
+        "details",
+        { id: "rgb-advanced" },
+        h("summary", {}, t("control.advanced")),
+        headers.length && !headers[0].device.steady ? headerCards(headers) : null,
+        own.map((device) => deviceCard(device)),
+        headers.length && headers[0].device.steady && !own.length ? deviceCard(headers[0].device, t("control.allFans"), t("control.together")) : null,
+      ),
+    );
+  }
   return cards;
 }
 
@@ -585,14 +534,14 @@ function renderControl() {
     h("div", { className: "rgb-stage" }, rgbPreview(), rgbPanel()),
     h(
       "details",
-      { className: "rgb-help" },
+      { className: "rgb-help", id: "rgb-help" },
       h("summary", {}, t("control.help")),
       ["help.case", "help.z5", "help.gpu", "help.other", "help.limits"].map((key) => h("p", {}, t(`control.${key}`))),
     ),
   ];
-  // Keep the help open across redraws.
-  const open = page.querySelector("details")?.open;
+  // Keep what was opened open across redraws.
+  const open = [...page.querySelectorAll("details[open]")].map((details) => details.id);
   page.replaceChildren(...content.filter(Boolean));
-  page.querySelector("details").open = Boolean(open);
+  for (const id of open) page.querySelector(`#${id}`)?.setAttribute("open", "");
   page.scrollTop = scroll;
 }

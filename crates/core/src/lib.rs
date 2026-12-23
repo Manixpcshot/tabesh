@@ -3,7 +3,9 @@
 
 pub mod art;
 pub mod cheats;
+pub mod cleanup;
 pub mod display;
+pub mod effects;
 pub mod frames;
 pub mod games;
 pub mod overlay;
