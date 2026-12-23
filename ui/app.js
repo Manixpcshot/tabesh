@@ -2010,6 +2010,8 @@ function showPage(page) {
   loadRgb();
   renderTools();
   loadTools();
+  renderStats();
+  loadStats();
 }
 
 function openSettings(section) {
@@ -2066,6 +2068,7 @@ async function reload() {
   renderGame();
   renderControl();
   renderTools();
+  renderStats();
 }
 
 async function refresh() {

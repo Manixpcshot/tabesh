@@ -37,3 +37,8 @@ mods/muck/bin/
 mods/muck/obj/
 mods/muck/test/bin/
 mods/muck/test/obj/
+
+# The sensor reader's build (see scripts/build-sensors.ps1)
+mods/sensors/payload/
+mods/sensors/bin/
+mods/sensors/obj/
