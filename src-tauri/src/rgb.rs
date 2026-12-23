@@ -20,6 +20,10 @@ pub struct View {
     /// `ready` (the server answers), `stopped` or `missing`.
     state: &'static str,
     devices: Vec<DeviceView>,
+    /// The server is older than OpenRGB 1.0.
+    outdated: bool,
+    /// Other lighting programs that are running and may fight over the lights.
+    others: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -121,21 +125,46 @@ fn executable() -> Option<PathBuf> {
     Some(PathBuf::from(folder).join(r"OpenRGB\OpenRGB.exe")).filter(|path| path.is_file())
 }
 
+/// The makers' own programs, by process name. Each takes the lights back.
+const LIGHTING_PROGRAMS: [(&str, &str); 8] = [
+    ("GCC.exe", "Gigabyte Control Center"),
+    ("RGBFusion.exe", "RGB Fusion"),
+    ("LightingService.exe", "Armoury Crate / Aura"),
+    ("LEDKeeper2.exe", "MSI Mystic Light"),
+    ("iCUE.exe", "Corsair iCUE"),
+    ("SignalRgb.exe", "SignalRGB"),
+    ("L-Connect 3.exe", "L-Connect"),
+    ("NZXT CAM.exe", "NZXT CAM"),
+];
+
+fn others() -> Vec<&'static str> {
+    let Ok(mut system) = sysinfo::System::new() else {
+        return Vec::new();
+    };
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::All,
+        true,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    LIGHTING_PROGRAMS
+        .iter()
+        .filter(|(process, _)| system.processes().values().any(|p| p.name() == *process))
+        .map(|&(_, name)| name)
+        .collect()
+}
+
 fn look() -> View {
-    let devices = connect().and_then(|mut client| client.devices());
-    match devices {
-        Ok(devices) => View {
-            state: "ready",
-            devices: (0..).zip(devices).map(|(i, d)| view(i, d)).collect(),
-        },
-        Err(_) => View {
-            state: if executable().is_some() {
-                "stopped"
-            } else {
-                "missing"
-            },
-            devices: Vec::new(),
-        },
+    let found = connect().and_then(|mut client| Ok((client.devices()?, client.outdated())));
+    let (state, devices, outdated) = match found {
+        Ok((devices, outdated)) => ("ready", devices, outdated),
+        Err(_) if executable().is_some() => ("stopped", Vec::new(), false),
+        Err(_) => ("missing", Vec::new(), false),
+    };
+    View {
+        state,
+        devices: (0..).zip(devices).map(|(i, d)| view(i, d)).collect(),
+        outdated,
+        others: others(),
     }
 }
 
@@ -172,23 +201,122 @@ pub async fn rgb_install() -> Result<(), String> {
 /// memory and motherboards needs administrator rights.
 #[tauri::command]
 pub async fn rgb_start() -> Result<(), String> {
-    blocking(|| {
-        if connect().is_ok() {
+    blocking(start).await
+}
+
+fn start() -> Result<(), String> {
+    if connect().is_ok() {
+        return Ok(());
+    }
+    let program = executable().ok_or("rgb_missing")?;
+    windows::launch_elevated(&program, "--server --server-host 127.0.0.1 --noautoconnect")
+        .map_err(|code| format!("launch_failed:{code}"))?;
+    // It first looks at all the hardware.
+    for _ in 0..60 {
+        thread::sleep(Duration::from_millis(500));
+        if connect().and_then(|mut client| client.count()).is_ok() {
+            // Not worth failing the start over.
+            let _ = relight();
             return Ok(());
         }
-        let program = executable().ok_or("rgb_missing")?;
-        windows::launch_elevated(&program, "--server --server-host 127.0.0.1 --noautoconnect")
-            .map_err(|code| format!("launch_failed:{code}"))?;
-        // It first looks at all the hardware.
-        for _ in 0..60 {
-            thread::sleep(Duration::from_millis(500));
-            if connect().and_then(|mut client| client.count()).is_ok() {
-                // Not worth failing the start over.
-                let _ = relight();
-                return Ok(());
-            }
+    }
+    Err("rgb_start".into())
+}
+
+/// Closes OpenRGB, which only looks for hardware as it starts.
+fn close() -> Result<(), String> {
+    engine().jobs.clear();
+    let root = std::env::var_os("SystemRoot").ok_or("rgb_failed")?;
+    let taskkill = PathBuf::from(root).join(r"System32\taskkill.exe");
+    windows::launch_elevated(&taskkill, "/IM OpenRGB.exe /F")
+        .map_err(|code| format!("launch_failed:{code}"))?;
+    for _ in 0..20 {
+        thread::sleep(Duration::from_millis(250));
+        if connect().is_err() {
+            return Ok(());
         }
-        Err("rgb_start".into())
+    }
+    Err("rgb_failed".into())
+}
+
+/// Looks for the hardware again, updating OpenRGB first if asked: newer ones
+/// know more boards and fan controllers.
+#[tauri::command]
+pub async fn rgb_restart(update: bool) -> Result<(), String> {
+    blocking(move || {
+        close()?;
+        let mut updated = true;
+        if update {
+            updated = Command::new("winget")
+                .args(["upgrade", "--id", "OpenRGB.OpenRGB", "--exact", "--silent"])
+                .args(["--accept-package-agreements", "--accept-source-agreements"])
+                .status()
+                .is_ok_and(|status| status.success());
+        }
+        // Back on either way, so a failed update leaves the lights working.
+        start()?;
+        updated.then_some(()).ok_or_else(|| "rgb_install".into())
+    })
+    .await
+}
+
+/// The lines of OpenRGB's newest log that say what it looked for and found.
+fn log_lines() -> Vec<String> {
+    const WANTED: [&str; 7] = [
+        "Gigabyte", "Fusion", "IT5", "PawnIO", "rror", "Registering", "ARGB",
+    ];
+    let Some(folder) = std::env::var_os("APPDATA") else {
+        return Vec::new();
+    };
+    let newest = std::fs::read_dir(PathBuf::from(folder).join(r"OpenRGB\logs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .max_by_key(|entry| entry.metadata().and_then(|m| m.modified()).ok());
+    let text = newest
+        .and_then(|entry| std::fs::read(entry.path()).ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|line| WANTED.iter().any(|word| line.contains(word)))
+        .map(str::to_owned)
+        .collect();
+    lines.split_off(lines.len().saturating_sub(80))
+}
+
+/// Everything about the lights in plain text, to send when something is not
+/// found. Serial numbers are not part of it.
+#[tauri::command]
+pub async fn rgb_report() -> Result<String, String> {
+    blocking(|| {
+        let mut report = format!("Tabesh {}\n", env!("CARGO_PKG_VERSION"));
+        match connect() {
+            Ok(mut client) => {
+                report += &format!("OpenRGB protocol {}\n", client.server_protocol());
+                for device in client.devices().map_err(|_| "rgb_failed")? {
+                    report += &format!(
+                        "\n[{}] {} ({})\n",
+                        kind_name(device.kind),
+                        device.name,
+                        device.vendor
+                    );
+                    for zone in &device.zones {
+                        report += &format!(
+                            "  zone {}: {} LEDs ({}-{})\n",
+                            zone.name, zone.leds, zone.min, zone.max
+                        );
+                    }
+                    let modes: Vec<&str> = device.modes.iter().map(|m| m.name.as_str()).collect();
+                    let active = modes.get(device.active).copied().unwrap_or("?");
+                    report += &format!("  modes: {} (now {active})\n", modes.join(", "));
+                }
+            }
+            Err(error) => report += &format!("OpenRGB not answering: {error}\n"),
+        }
+        report += &format!("\nOther lighting programs: {}\n", others().join(", "));
+        report += &format!("\nOpenRGB log:\n{}\n", log_lines().join("\n"));
+        Ok(report)
     })
     .await
 }
@@ -234,14 +362,23 @@ fn apply(
     // Whatever Tabesh was animating there gives way.
     stop(&indices);
     for index in indices {
-        let mut device = client.device(index).map_err(failed)?;
-        if client.wake(index, &device).map_err(failed)? {
-            // OpenRGB rebuilds the device before it can be read again.
-            thread::sleep(Duration::from_millis(400));
-            device = client.device(index).map_err(failed)?;
-        }
-        if !change(&mut client, index, &device).map_err(failed)? {
-            unable += 1;
+        let mut one = || -> io::Result<bool> {
+            let mut device = client.device(index)?;
+            if client.wake(index, &device)? {
+                // OpenRGB rebuilds the device before it can be read again.
+                thread::sleep(Duration::from_millis(400));
+                device = client.device(index)?;
+            }
+            change(&mut client, index, &device)
+        };
+        match one() {
+            Ok(true) => {}
+            Ok(false) => unable += 1,
+            // The others still get theirs, over a fresh connection.
+            Err(_) => {
+                unable += 1;
+                client = connect().map_err(failed)?;
+            }
         }
     }
     // Answered only once the server has read everything before it.
@@ -391,6 +528,20 @@ fn stop(indices: &[u32]) {
     engine().jobs.retain(|job| !indices.contains(&job.index));
 }
 
+/// One frame of one effect.
+fn paint(client: &mut Client<TcpStream>, job: &Job, seconds: f32) -> bool {
+    let count = if job.per_light {
+        job.device.colors.len()
+    } else {
+        1
+    };
+    effects::frame(&job.style, &job.palette, count, seconds, job.brightness).is_some_and(|colors| {
+        client
+            .draw(job.index, &job.device, job.per_light, &colors)
+            .is_ok()
+    })
+}
+
 /// Draws the effects until none is left. They last only while Tabesh runs.
 fn animate() {
     let began = Instant::now();
@@ -400,22 +551,16 @@ fn animate() {
             // Held while drawing, so a stopped effect cannot paint once more.
             let mut engine = engine();
             let seconds = began.elapsed().as_secs_f32();
-            let drawn = client.as_mut().is_ok_and(|client| {
-                engine.jobs.iter().all(|job| {
-                    let count = if job.per_light {
-                        job.device.colors.len()
-                    } else {
-                        1
-                    };
-                    effects::frame(&job.style, &job.palette, count, seconds, job.brightness)
-                        .is_some_and(|colors| {
-                            client
-                                .draw(job.index, &job.device, job.per_light, &colors)
-                                .is_ok()
-                        })
-                }) && client.count().is_ok()
+            engine.jobs.retain(|job| {
+                if client.as_mut().is_ok_and(|c| paint(c, job, seconds)) {
+                    return true;
+                }
+                // Only the device that still fails on a fresh connection is
+                // given up; the others carry on.
+                client = connect();
+                client.as_mut().is_ok_and(|c| paint(c, job, seconds))
             });
-            if !drawn {
+            if !client.as_mut().is_ok_and(|c| c.count().is_ok()) {
                 engine.jobs.clear();
             }
             if engine.jobs.is_empty() {
@@ -448,12 +593,20 @@ pub async fn rgb_effect(
         stop(&indices);
         let mut unable = 0;
         for index in indices {
-            let mut device = client.device(index).map_err(failed)?;
-            if client.wake(index, &device).map_err(failed)? {
-                thread::sleep(Duration::from_millis(400));
-                device = client.device(index).map_err(failed)?;
+            let mut ready = || -> io::Result<Option<(Device, bool)>> {
+                let mut device = client.device(index)?;
+                if client.wake(index, &device)? {
+                    thread::sleep(Duration::from_millis(400));
+                    device = client.device(index)?;
+                }
+                let per_light = client.prepare(index, &device)?;
+                Ok(per_light.map(|per_light| (device, per_light)))
+            };
+            let found = ready();
+            if found.is_err() {
+                client = connect().map_err(failed)?;
             }
-            let Some(per_light) = client.prepare(index, &device).map_err(failed)? else {
+            let Ok(Some((device, per_light))) = found else {
                 unable += 1;
                 continue;
             };

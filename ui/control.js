@@ -73,12 +73,19 @@ const partOfKind = (kind) =>
 
 const devicesOf = (part) => rgbDevices().filter((device) => partOfKind(device.kind) === part);
 
-/** The motherboard's addressable headers, where case fans are plugged in. */
+/**
+ * The motherboard's addressable headers, where case fans are plugged in. One
+ * whose lights OpenRGB counted itself has a fixed number of them, so besides
+ * the resizable zones, any chain of lights that is not part of the board counts.
+ */
 const rgbHeaders = () =>
   devicesOf("board").flatMap((device) =>
     device.zones
       .map((zone, at) => ({ device, zone, at }))
-      .filter(({ zone }) => zone.min !== zone.max),
+      .filter(
+        ({ zone }) =>
+          zone.min !== zone.max || (zone.leds > 1 && !/mainboard|onboard|chipset|logo|i\/?o|pch/i.test(zone.name)),
+      ),
   );
 
 const countOf = (part) => {
@@ -380,6 +387,7 @@ function headerCards(headers) {
           max: zone.max,
           value: zone.leds,
           "aria-label": `${t("control.leds")} – ${zone.name}`,
+          disabled: zone.min === zone.max,
           onchange: (e) =>
             rgbDo("rgb_resize", {
               index: device.index,
@@ -427,6 +435,45 @@ function foundList(devices) {
         h("small", {}, t(`control.part.${partOfKind(device.kind)}`)),
       ),
     ),
+  );
+}
+
+/** What is in the way of finding everything, and what to do about it. */
+function rgbDoctor(view) {
+  if (view?.state !== "ready") return null;
+  const note = (text, ...actions) =>
+    h("div", { className: "rgb-setup" }, h("p", {}, text), ...actions);
+  const action = (key, run, className = "") =>
+    h("button", { type: "button", className, disabled: rgb.busy, onclick: run }, rgb.busy ? t("control.wait") : t(key));
+  return [
+    view.others.length ? note(t("control.others", { names: view.others.join("، ") })) : null,
+    view.outdated
+      ? note(t("control.outdated"), action("control.update", () => rgbDo("rgb_restart", { update: true }, true), "primary"))
+      : null,
+    view.devices.some((device) => device.kind === "motherboard") ? null : note(t("control.noBoard")),
+    h(
+      "div",
+      { className: "rgb-tools" },
+      action("control.rescan", () => rgbDo("rgb_restart", { update: false }, true)),
+      action("control.report", copyReport),
+    ),
+    rgb.report
+      ? h("textarea", { className: "rgb-report", readOnly: true, dir: "ltr", rows: 10, value: rgb.report, "aria-label": t("control.report") })
+      : null,
+  ];
+}
+
+/** Copies the report, and shows it in case the clipboard refuses. */
+async function copyReport() {
+  try {
+    rgb.report = await call("rgb_report");
+  } catch {
+    return; // Already explained by `call`.
+  }
+  renderControl();
+  await navigator.clipboard.writeText(rgb.report).then(
+    () => toast(t("control.copied")),
+    () => {},
   );
 }
 
@@ -536,18 +583,19 @@ function renderControl() {
     ),
     h("p", { className: "hint" }, t("control.intro")),
     view ? rgbSetup(view) : h("p", { className: "hint" }, t("control.wait")),
+    rgbDoctor(view),
     rgbTabs(),
     h("div", { className: "rgb-stage" }, rgbPreview(), rgbPanel()),
     h(
       "details",
       { className: "rgb-help", id: "rgb-help" },
       h("summary", {}, t("control.help")),
-      ["help.case", "help.z5", "help.gpu", "help.other", "help.limits"].map((key) => h("p", {}, t(`control.${key}`))),
+      ["help.case", "help.z5", "help.report", "help.gpu", "help.other", "help.limits"].map((key) => h("p", {}, t(`control.${key}`))),
     ),
   ];
   // Keep what was opened open across redraws.
   const open = [...page.querySelectorAll("details[open]")].map((details) => details.id);
-  page.replaceChildren(...content.filter(Boolean));
+  page.replaceChildren(...content.flat().filter(Boolean));
   for (const id of open) page.querySelector(`#${id}`)?.setAttribute("open", "");
   page.scrollTop = scroll;
 }

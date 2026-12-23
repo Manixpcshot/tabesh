@@ -553,6 +553,10 @@ nav button[aria-pressed="true"] {
 .block code {
   overflow-wrap: anywhere;
   user-select: text;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--text);
 }
 .soon {
   display: grid;
@@ -1133,6 +1137,10 @@ output {
   overflow-wrap: anywhere;
   font-size: 12px;
   user-select: text;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--text);
 }
 .location .warning {
   color: #ffb020;
@@ -2477,4 +2485,21 @@ button.stat-tile:hover {
   flex: 1;
   min-width: 220px;
   margin: 0;
+}
+.rgb-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 0 12px;
+}
+.rgb-report {
+  width: 100%;
+  margin-bottom: 12px;
+  font-family: monospace;
+  font-size: 12px;
+  user-select: text;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--text);
 }
