@@ -530,7 +530,7 @@ fn stop(indices: &[u32]) {
     engine().jobs.retain(|job| !indices.contains(&job.index));
 }
 
-fn start(job: Job) {
+fn begin(job: Job) {
     let mut engine = engine();
     engine.jobs.push(job);
     if !engine.running {
@@ -621,7 +621,7 @@ pub async fn rgb_effect(
                 unable += 1;
                 continue;
             };
-            start(Job {
+            begin(Job {
                 index,
                 device,
                 per_light,
@@ -702,7 +702,7 @@ fn show_saved(saved: &[Saved]) -> io::Result<()> {
         }
         if let Some((style, palette, brightness)) = &wanted.effect {
             if let Some(per_light) = client.prepare(index, &device)? {
-                start(Job {
+                begin(Job {
                     index,
                     device,
                     per_light,
