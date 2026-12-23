@@ -216,7 +216,8 @@ fn attribute(xml: &str, tag: &str, attribute: &str) -> Option<String> {
             .then(|| rest.split('>').next())
             .flatten()
     })?;
-    let mut parts = inside.split(&format!("{attribute}=\""));
+    let marker = format!("{attribute}=\"");
+    let mut parts = inside.split(&marker);
     let before = parts.next()?;
     let value = parts.next()?.split('"').next()?;
     // Not the tail of a longer attribute's name.
