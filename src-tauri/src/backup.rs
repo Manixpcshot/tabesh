@@ -63,7 +63,8 @@ pub async fn import_settings(
         return Err("backup_invalid".into());
     }
     // Chosen game locations may have changed.
-    for &game in tabesh_core::catalog() {
+    crate::library::rescan(&shared);
+    for game in tabesh_core::catalog() {
         shared.refresh(game);
     }
     Ok(true)

@@ -4,12 +4,14 @@ use crate::playtime::{Played, Playtime};
 use crate::sensors::{Sample, Stats};
 use crate::settings::{OverlaySettings, PageSettings, Preferences, Settings};
 use crate::windows::WinSystem;
-use std::collections::HashMap;
+use crate::rgb::Profile;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tabesh_core::display::Previous;
+use tabesh_core::library::Added;
 use tabesh_core::widgets::Metrics;
 use tabesh_core::{Detection, Game};
 
@@ -83,6 +85,32 @@ impl Shared {
 
     pub fn game_path(&self, game_id: &str) -> Option<PathBuf> {
         lock(&self.settings).game_paths.get(game_id).cloned()
+    }
+
+    /// Whether to list store games, the user's own programs, and what they hid.
+    pub fn library_choices(&self) -> (bool, Vec<Added>, BTreeSet<String>) {
+        let settings = lock(&self.settings);
+        let added = settings
+            .custom_games
+            .iter()
+            .map(|game| Added {
+                id: game.id.clone(),
+                title: game.title.clone(),
+                program: game.program.clone(),
+            })
+            .collect();
+        let all = settings.preferences.all_games;
+        (all, added, settings.hidden_games.clone())
+    }
+
+    /// The saved lighting looks, and which game brings which.
+    pub fn lighting(&self) -> (Vec<Profile>, BTreeMap<String, String>) {
+        let settings = lock(&self.settings);
+        (settings.lighting.clone(), settings.game_lighting.clone())
+    }
+
+    pub fn hidden_games(&self) -> usize {
+        lock(&self.settings).hidden_games.len()
     }
 
     /// Changes the settings and writes them to disk.

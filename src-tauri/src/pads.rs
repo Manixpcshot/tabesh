@@ -12,11 +12,11 @@ use std::collections::HashMap;
 use std::mem;
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use tabesh_core::pads::{self, Input, Mapping, Raw, XboxReport};
+use tabesh_core::pads::{self, Input, Mapping, Output, Raw, XboxReport};
 use windows_sys::core::GUID;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_Device_IDW, CM_Get_Device_Interface_ListW, CM_Get_Device_Interface_List_SizeW,
@@ -36,7 +36,7 @@ use windows_sys::Win32::Media::Multimedia::{
 };
 use windows_sys::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, ReadFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemTime;
 use windows_sys::Win32::System::Threading::CreateEventW;
@@ -44,8 +44,8 @@ use windows_sys::Win32::System::IO::{
     CancelIoEx, DeviceIoControl, GetOverlappedResult, GetOverlappedResultEx, OVERLAPPED,
 };
 use windows_sys::Win32::UI::Input::XboxController::{
-    XInputGetBatteryInformation, XInputGetState, BATTERY_DEVTYPE_GAMEPAD,
-    XINPUT_BATTERY_INFORMATION, XINPUT_STATE,
+    XInputGetBatteryInformation, XInputGetState, XInputSetState, BATTERY_DEVTYPE_GAMEPAD,
+    XINPUT_BATTERY_INFORMATION, XINPUT_STATE, XINPUT_VIBRATION,
 };
 
 /// ViGEmBus' device interface.
@@ -135,6 +135,30 @@ impl Device {
             if started == 0 && GetLastError() != ERROR_IO_PENDING {
                 return false;
             }
+            GetOverlappedResult(self.handle, &overlapped, &mut done, 1) != 0
+        }
+    }
+
+    fn write(&self, data: &[u8]) -> bool {
+        let mut overlapped = self.overlapped();
+        let mut done = 0;
+        // SAFETY: the buffer and `overlapped` outlive the request, which is
+        // finished or cancelled and reaped before returning.
+        unsafe {
+            let started = WriteFile(
+                self.handle,
+                data.as_ptr(),
+                data.len() as u32,
+                null_mut(),
+                &mut overlapped,
+            );
+            if started == 0 && GetLastError() != ERROR_IO_PENDING {
+                return false;
+            }
+            if GetOverlappedResultEx(self.handle, &overlapped, &mut done, 1000, 0) != 0 {
+                return true;
+            }
+            CancelIoEx(self.handle, &overlapped);
             GetOverlappedResult(self.handle, &overlapped, &mut done, 1) != 0
         }
     }
@@ -237,6 +261,7 @@ struct Hid {
     pid: u16,
     product: String,
     input_length: usize,
+    output_length: usize,
     feature_length: usize,
     bluetooth: bool,
     /// Also an XInput controller, so it is listed through XInput.
@@ -278,6 +303,7 @@ fn describe(path: String) -> Option<Hid> {
             pid: attributes.ProductID,
             product: from_wide(&product).trim().to_string(),
             input_length: usize::from(caps.InputReportByteLength),
+            output_length: usize::from(caps.OutputReportByteLength),
             feature_length: usize::from(caps.FeatureReportByteLength),
             bluetooth: lower.contains("00001124-0000-1000-8000-00805f9b34fb")
                 || lower.contains("00001812-0000-1000-8000-00805f9b34fb"),
@@ -656,13 +682,14 @@ fn halt(source: &str) {
     }
 }
 
-fn run(mut source: Source, pad: Virtual, stop: &AtomicBool) {
+fn run(mut source: Source, pad: Virtual, deadzone: u8, stop: &AtomicBool) {
     // SAFETY: paired with `timeEndPeriod` below; lets the sleep be short.
     unsafe { timeBeginPeriod(1) };
     let mut last = None;
     while !stop.load(Ordering::Relaxed) {
         match source.next(Duration::from_millis(100)) {
             Ok(Some(input)) => {
+                let input = pads::deadzone(input, deadzone);
                 let state = (input.ds4(), input.xbox());
                 if last != Some(state) {
                     if !pad.send(&input) {
@@ -983,6 +1010,7 @@ pub async fn pads_emulate(
     id: String,
     target: Target,
     mapping: Option<MappingChoice>,
+    deadzone: u8,
 ) -> Result<(), String> {
     blocking(move || {
         halt(&id);
@@ -993,7 +1021,7 @@ pub async fn pads_emulate(
         let flag = stop.clone();
         let thread = thread::Builder::new()
             .name("virtual-pad".into())
-            .spawn(move || run(source, pad, &flag))
+            .spawn(move || run(source, pad, deadzone, &flag))
             .map_err(|e| e.to_string())?;
         lock(&EMULATIONS).push(Emulation {
             source: id,
@@ -1014,6 +1042,62 @@ pub async fn pads_stop(id: String) -> Result<(), String> {
         Ok(())
     })
     .await
+}
+
+/// Sends a Sony controller one output report.
+fn send_sony(id: &str, output: Output) -> Result<(), String> {
+    static SEQUENCE: AtomicU8 = AtomicU8::new(0);
+    let hids = hid_controllers();
+    let hid = hids
+        .iter()
+        .find(|h| h.path == id && !h.virtual_pad)
+        .ok_or("pads_gone")?;
+    let dualsense = pads::is_dualsense(hid.vid, hid.pid);
+    if !dualsense && !pads::is_dualshock4(hid.vid, hid.pid) {
+        return Err("pads_output".into());
+    }
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & 0x0F;
+    let mut report = pads::output_report(dualsense, hid.bluetooth, output, sequence);
+    // Windows wants at least the longest report the device has.
+    report.resize(report.len().max(hid.output_length), 0);
+    let device = Device::open(&hid.path, GENERIC_READ | GENERIC_WRITE).ok_or("pads_gone")?;
+    device
+        .write(&report)
+        .then_some(())
+        .ok_or_else(|| "pads_output".into())
+}
+
+fn rumble(id: &str, heavy: u8, light: u8) -> Result<(), String> {
+    let Some(slot) = id.strip_prefix("xinput:") else {
+        return send_sony(id, Output::Rumble(heavy, light));
+    };
+    let slot = slot.parse().map_err(|_| "pads_gone")?;
+    let vibration = XINPUT_VIBRATION {
+        wLeftMotorSpeed: u16::from(heavy) * 257,
+        wRightMotorSpeed: u16::from(light) * 257,
+    };
+    // SAFETY: the structure is filled and outlives the call.
+    let done = unsafe { XInputSetState(slot, &vibration) };
+    (done == 0).then_some(()).ok_or_else(|| "pads_gone".into())
+}
+
+/// Shakes a controller for a moment, one motor after the other.
+#[tauri::command]
+pub async fn pads_rumble(id: String) -> Result<(), String> {
+    blocking(move || {
+        for (heavy, light) in [(200, 0), (0, 200)] {
+            rumble(&id, heavy, light)?;
+            thread::sleep(Duration::from_millis(500));
+        }
+        rumble(&id, 0, 0)
+    })
+    .await
+}
+
+/// Colours a Sony controller's light bar until it reconnects.
+#[tauri::command]
+pub async fn pads_light(id: String, color: [u8; 3]) -> Result<(), String> {
+    blocking(move || send_sony(&id, Output::Light(color))).await
 }
 
 /// Installs ViGEmBus. Its installer asks for administrator rights itself.

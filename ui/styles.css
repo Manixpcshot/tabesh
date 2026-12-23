@@ -892,6 +892,28 @@ kbd {
   color: var(--muted);
   font-size: 12px;
 }
+.sheet.bench {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px;
+}
+.frametimes {
+  width: 100%;
+  height: 90px;
+  direction: ltr;
+}
+.frametimes polyline {
+  fill: none;
+  stroke: var(--ui-accent);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+.libbar #search {
+  flex: 1;
+  max-width: 280px;
+  margin-inline-end: auto;
+}
 .pin {
   color: #e8b923;
 }

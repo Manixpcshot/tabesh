@@ -78,7 +78,12 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   Windows asks for permission once per session.
 - **Themes**: each colour theme has its own app icon, shown in the window, the taskbar and the
   logo. The program file and its shortcuts keep the Tabesh sun.
-- **Library**: pin favourite games and sort by name, most played or recently played.
+- **Library**: pin favourite games, search, and sort by name, most played or recently played.
+  Games installed by Steam, Epic, GOG, Ubisoft, EA and Xbox are listed by themselves; any other
+  program can be added by hand. Closing the window leaves Tabesh in the notification area.
+- **More**: a temperature warning, benchmark recording (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>),
+  lighting profiles per game, browser cache cleaning, controller rumble, light bar and deadzone,
+  and fan speeds with fixed safety limits.
 - **Settings**: start with Windows (optionally minimised), come back after a game, and save,
   restore or reset your settings.
 - **Overlay in true full screen**: the first time an overlay is on, Tabesh installs RivaTuner

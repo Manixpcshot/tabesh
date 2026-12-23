@@ -307,6 +307,21 @@ impl<S: Read + Write> Client<S> {
         Ok(true)
     }
 
+    /// Gives each light its own colour again. `false` if the device cannot
+    /// light them one by one.
+    pub fn set_lights(&mut self, index: u32, device: &Device, colors: &[Color]) -> io::Result<bool> {
+        let Some(&last) = colors.last() else {
+            return Ok(false);
+        };
+        if !self.light_by_light(index, device)? {
+            return Ok(false);
+        }
+        let mut colors = colors.to_vec();
+        colors.resize(device.colors.len(), last);
+        self.update_leds(index, &colors)?;
+        Ok(true)
+    }
+
     /// Brings dark lights back: the device's own moving rainbow, which needs
     /// nothing from us afterwards, or else plain white.
     pub fn revive(&mut self, index: u32, device: &Device) -> io::Result<bool> {

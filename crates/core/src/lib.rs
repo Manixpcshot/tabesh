@@ -8,6 +8,7 @@ pub mod display;
 pub mod effects;
 pub mod frames;
 pub mod games;
+pub mod library;
 pub mod overlay;
 pub mod pads;
 pub mod rgb;
@@ -17,7 +18,7 @@ pub mod system;
 pub mod update;
 pub mod widgets;
 
-pub use games::{catalog, find_game, locate_manual, Feature, FeatureKind, Game};
+pub use games::{catalog, find_game, locate_manual, set_listed, Feature, FeatureKind, Game};
 pub use system::{Hive, ProcessInfo, System};
 
 /// Where a game was found and how to start it through its own launcher.
@@ -128,6 +129,9 @@ pub fn running_pids(game: &dyn Game, processes: &[ProcessInfo]) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
+    // Only the built-in games: other tests add to the listed ones meanwhile.
+    use crate::games::built_in;
+
     use super::*;
 
     #[test]
@@ -140,10 +144,10 @@ mod tests {
 
     #[test]
     fn game_ids_are_unique() {
-        let mut ids: Vec<_> = catalog().iter().map(|g| g.id()).collect();
+        let mut ids: Vec<_> = built_in().iter().map(|g| g.id()).collect();
         ids.sort_unstable();
         ids.dedup();
-        assert_eq!(ids.len(), catalog().len());
+        assert_eq!(ids.len(), built_in().len());
         assert!(find_game("gta-v").is_some());
         assert!(find_game("rdr2").is_some());
         assert!(find_game("minecraft-java").is_some());

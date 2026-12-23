@@ -26,17 +26,20 @@ pub fn steam_game_dir(sys: &dyn System, app_id: u32) -> Option<PathBuf> {
     })
 }
 
-fn steam_libraries(sys: &dyn System) -> Vec<PathBuf> {
-    let root = sys
-        .registry(Hive::CurrentUser, r"Software\Valve\Steam", "SteamPath")
+fn steam_root(sys: &dyn System) -> Option<PathBuf> {
+    sys.registry(Hive::CurrentUser, r"Software\Valve\Steam", "SteamPath")
         .or_else(|| {
             sys.registry(
                 Hive::LocalMachine,
                 r"SOFTWARE\WOW6432Node\Valve\Steam",
                 "InstallPath",
             )
-        });
-    let Some(root) = root.map(PathBuf::from) else {
+        })
+        .map(PathBuf::from)
+}
+
+fn steam_libraries(sys: &dyn System) -> Vec<PathBuf> {
+    let Some(root) = steam_root(sys) else {
         return Vec::new();
     };
     let mut libraries = vec![root.clone()];
@@ -44,6 +47,57 @@ fn steam_libraries(sys: &dyn System) -> Vec<PathBuf> {
         libraries.extend(quoted_values(&vdf, "path").into_iter().map(PathBuf::from));
     }
     libraries
+}
+
+pub struct SteamApp {
+    pub id: u32,
+    pub name: String,
+    pub dir: PathBuf,
+}
+
+/// Every fully installed Steam app, tools and redistributables included.
+pub fn steam_apps(sys: &dyn System) -> Vec<SteamApp> {
+    let mut apps = Vec::new();
+    for library in steam_libraries(sys) {
+        let steamapps = library.join("steamapps");
+        let Ok(entries) = fs::read_dir(&steamapps) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = file
+                .strip_prefix("appmanifest_")
+                .and_then(|rest| rest.strip_suffix(".acf"))
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            let Some(dir) = steam_game_dir(sys, id) else {
+                continue;
+            };
+            let manifest = fs::read_to_string(entry.path()).unwrap_or_default();
+            if let Some(name) = quoted_values(&manifest, "name").into_iter().next() {
+                apps.push(SteamApp { id, name, dir });
+            }
+        }
+    }
+    apps.sort_by_key(|app| app.id);
+    apps.dedup_by_key(|app| app.id);
+    apps
+}
+
+/// A picture Steam keeps of a game, the widest first.
+pub fn steam_art(sys: &dyn System, app_id: u32) -> Option<PathBuf> {
+    let cache = steam_root(sys)?.join("appcache").join("librarycache");
+    ["library_hero.jpg", "header.jpg", "library_600x900.jpg"]
+        .iter()
+        .flat_map(|name| {
+            [
+                cache.join(app_id.to_string()).join(name),
+                cache.join(format!("{app_id}_{name}")),
+            ]
+        })
+        .find(|path| path.is_file())
 }
 
 /// Values of `"key"  "value"` lines in Valve's KeyValues text format.
@@ -60,6 +114,10 @@ fn quoted_values(text: &str, key: &str) -> Vec<String> {
 pub struct EpicGame {
     pub app_name: String,
     pub install_dir: PathBuf,
+    /// Empty where the manifest gives none.
+    pub title: String,
+    /// Add-ons and engine tools rather than games.
+    pub extra: bool,
 }
 
 /// Games recorded by the Epic Games Launcher.
@@ -85,9 +143,15 @@ fn parse_epic_manifest(path: &Path) -> Option<EpicGame> {
     if json_true(&text, "bIsIncompleteInstall") {
         return None;
     }
+    let app_name = json_field(&text, "AppName")?;
+    let extra = app_name.starts_with("UE_")
+        || text.contains("\"plugins\"")
+        || (text.contains("\"addons\"") && !text.contains("\"addons/launchable\""));
     Some(EpicGame {
-        app_name: json_field(&text, "AppName")?,
         install_dir: PathBuf::from(json_field(&text, "InstallLocation")?),
+        title: json_field(&text, "DisplayName").unwrap_or_default(),
+        app_name,
+        extra,
     })
 }
 

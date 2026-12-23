@@ -29,7 +29,15 @@ jobs:
         run: ./scripts/build-sensors.ps1
 
       - name: Test core
-        run: cargo test --locked -p tabesh-core
+        # Repeats the failures as one annotation, readable without the full log.
+        run: |
+          cargo test --locked -p tabesh-core 2>&1 | Tee-Object -Variable output
+          if ($LASTEXITCODE) {
+            $found = $output | ForEach-Object { "$_" } |
+              Where-Object { $_ -match '^(error|warning)|^\s*-->|panicked|left:|right:|FAILED' }
+            "::error::$(($found | Select-Object -First 60) -join '%0A')"
+            exit 1
+          }
 
       - name: Lint
         # Repeats the diagnostics as one annotation, readable without the full log.

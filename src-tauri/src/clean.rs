@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate};
-use tabesh_core::cleanup::{sweep, Tally};
+use tabesh_core::cleanup::{browser_caches, sweep, Tally};
 use windows_sys::Win32::Foundation::CloseHandle;
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
@@ -185,6 +185,12 @@ fn targets() -> Vec<Target> {
         age: Duration::from_secs(hours * 3600),
     };
     let any: fn(&str) -> bool = |_| true;
+    let open = running_programs();
+    let browsers = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|base| base.is_absolute())
+        .map(|base| browser_caches(&base, |program| open.contains(program)))
+        .unwrap_or_default();
     vec![
         target("temp", vec![local("Temp")], any, 1),
         target("windows", vec![folder("SystemRoot", "Temp")], any, 1),
@@ -206,7 +212,21 @@ fn targets() -> Vec<Target> {
             any,
             0,
         ),
+        target("browsers", browsers.into_iter().map(Some).collect(), any, 0),
     ]
+}
+
+/// The names of the running programs, in lower case.
+fn running_programs() -> HashSet<String> {
+    let Ok(mut system) = sysinfo::System::new() else {
+        return HashSet::new();
+    };
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system
+        .processes()
+        .values()
+        .map(|process| process.name().to_string_lossy().to_ascii_lowercase())
+        .collect()
 }
 
 fn measure(target: &Target, remove: bool) -> Tally {

@@ -59,8 +59,7 @@ fn game_of(shared: &Shared, window: HWND) -> Option<&'static dyn Game> {
     let pid = windows::window_pid(window);
     let games = shared.games();
     catalog()
-        .iter()
-        .copied()
+        .into_iter()
         .find(|g| g.cheats().is_some() && games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))
 }
 

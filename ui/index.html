@@ -43,6 +43,8 @@
     <main id="library" class="page">
       <p class="loading" data-i18n="library.scanning"></p>
       <div class="libbar" hidden>
+        <input id="search" type="search" dir="auto" data-i18n-placeholder="library.search" data-i18n-label="library.search" />
+        <button id="add-game" type="button" data-i18n="library.add"></button>
         <label for="sort" data-i18n="library.sort"></label>
         <select id="sort">
           <option value="default" data-i18n="sort.default"></option>
@@ -51,6 +53,7 @@
           <option value="recent" data-i18n="sort.recent"></option>
         </select>
       </div>
+      <p class="hint no-match" data-i18n="library.noMatch" hidden></p>
       <div class="groups">
         <section data-group="installed" hidden>
           <h2><span data-i18n="library.installed"></span> <small></small></h2>

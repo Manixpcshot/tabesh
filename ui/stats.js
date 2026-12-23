@@ -3,7 +3,7 @@
 // sensor reader (stats.rs), drives from disks.rs. Uses `tools`, `toolDo`,
 // `size`, `isolated` and `meter` from tools.js, `state` and `t` from app.js.
 
-const STATS_TABS = ["overview", "cpu", "gpu", "power", "memory", "board", "drives", "pads", "system"];
+const STATS_TABS = ["overview", "cpu", "gpu", "power", "memory", "board", "drives", "pads", "bench", "system"];
 /** Readings kept for the graphs: two minutes. */
 const KEPT = 60;
 
@@ -24,6 +24,7 @@ async function loadStats() {
   if (state.page !== "stats") return;
   stats.specs ??= await invoke("specs").catch(() => null);
   stats.sensors = await invoke("sensors_view").catch(() => stats.sensors);
+  if (stats.tab === "bench") stats.runs = await invoke("benchmarks").catch(() => stats.runs);
   // Drives change slowly.
   if (!stats.disks || stats.tab === "drives" || stats.rounds % 3 === 0) {
     stats.disks = await invoke("disks_view").catch(() => stats.disks);
@@ -514,11 +515,46 @@ function memoryTab() {
   ];
 }
 
+/** Every fan whose speed this PC lets software set. */
+function fanControls() {
+  const controls = (stats.sensors?.hardware ?? []).flatMap((hardware) =>
+    hardware.controls.map((control) => ({ ...control, device: hardware.name })),
+  );
+  if (!controls.length) return null;
+  const set = async (id, value) => {
+    await call("fan_set", { id, percent: value ? Number(value) : null }).catch(() => {});
+    await loadStats();
+  };
+  return h(
+    "section",
+    { className: "group" },
+    h("h4", {}, t("fans.title")),
+    h("p", { className: "hint" }, t("fans.warning")),
+    h(
+      "div",
+      { className: "sheet" },
+      controls.map((control) => {
+        const pump = /pump/i.test(control.name);
+        const speeds = [30, 40, 50, 60, 70, 80, 90, 100].filter((v) => !pump || v >= 60);
+        const choice = select(
+          [["", t("fans.auto")], ...speeds.map((v) => [String(v), `${v}%`])],
+          control.wanted ? String(control.wanted) : "",
+          (value) => set(control.id, value),
+        );
+        choice.setAttribute("aria-label", `${control.name} – ${control.device}`);
+        const held = control.state === "hot" || control.state === "blind";
+        return row(`${control.name} · ${control.device}`, choice, held ? t(`fans.${control.state}`) : null);
+      }),
+    ),
+  );
+}
+
 function boardTab() {
   const board = boardReadings();
   const specs = stats.specs;
   return [
     sensorSetup(),
+    fanControls(),
     statCard(
       "board",
       specs?.board ?? board.hardware?.name ?? t("stats.tab.board"),
@@ -705,6 +741,65 @@ function drivesContent() {
 }
 
 
+/** The recorded runs, newest first, each with its frame times drawn. */
+function benchTab() {
+  const number = (value) => value.toFixed(value < 100 ? 1 : 0);
+  const chart = (run) => {
+    const top = Math.max(run.worst, 20);
+    const points = run.graph
+      .map((ms, at) => `${(at / Math.max(run.graph.length - 1, 1)) * 600},${100 - (ms / top) * 98}`)
+      .join(" ");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 600 100");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("class", "frametimes");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", t("bench.graph"));
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", points);
+    svg.append(line);
+    return svg;
+  };
+  const card = (run) =>
+    h(
+      "section",
+      { className: "group" },
+      h("h4", { dir: "auto" }, `${run.game} · ${run.at}`),
+      h(
+        "div",
+        { className: "sheet bench" },
+        h(
+          "p",
+          {},
+          t("bench.summary", {
+            fps: number(run.average),
+            low: number(run.low),
+            lowest: number(run.lowest),
+            worst: number(run.worst),
+            seconds: Math.round(run.seconds),
+          }),
+        ),
+        chart(run),
+        h(
+          "button",
+          {
+            type: "button",
+            onclick: async () => {
+              await call("benchmark_delete", { id: run.id });
+              await loadStats();
+            },
+          },
+          t("profiles.delete"),
+        ),
+      ),
+    );
+  return [
+    h("p", { className: "hint" }, t("bench.how")),
+    h("button", { type: "button", onclick: () => call("benchmark_folder") }, t("bench.folder")),
+    ...(stats.runs?.length ? stats.runs.map(card) : [h("p", { className: "hint" }, t("bench.none"))]),
+  ];
+}
+
 function renderStats() {
   if (state.page !== "stats" || !state.snapshot) return;
   const page = document.getElementById("stats");
@@ -721,6 +816,7 @@ function renderStats() {
     board: boardTab,
     drives: drivesContent,
     pads: padStats,
+    bench: benchTab,
     system: systemTab,
   }[stats.tab]();
   page.replaceChildren(

@@ -19,6 +19,7 @@ const rgb = {
   busy: false,
   timer: 0,
   part: "all",
+  profiles: null,
   /** Colours tried on parts that were not found: shown in the drawing only. */
   preview: {},
 };
@@ -28,6 +29,7 @@ async function loadRgb() {
   if (state.page !== "control") return;
   const view = await invoke("rgb_view").catch(() => null);
   if (view) rgb.view = view;
+  rgb.profiles = (await invoke("rgb_profiles").catch(() => null)) ?? rgb.profiles;
   if (state.page !== "control") return;
   // As an administrator nothing has to be asked, so the lights just start.
   if (view?.state === "stopped" && state.snapshot?.elevated && !rgb.busy && !rgb.started) {
@@ -36,13 +38,13 @@ async function loadRgb() {
     return;
   }
   // Redrawn only on a change, so an open colour picker stays open.
-  if (JSON.stringify([rgb.view, rgb.busy]) !== rgb.seen) renderControl();
+  if (JSON.stringify([rgb.view, rgb.busy, rgb.profiles]) !== rgb.seen) renderControl();
   // Look again until there is something to show.
   if (!rgb.view?.devices.length) rgb.timer = setTimeout(loadRgb, 2500);
 }
 
 /** The commands after which the backend no longer animates the device. */
-const RGB_TAKEOVER = ["rgb_off", "rgb_mode", "rgb_revive", "rgb_color", "rgb_zone", "rgb_resize", "rgb_restart"];
+const RGB_TAKEOVER = ["rgb_off", "rgb_mode", "rgb_revive", "rgb_color", "rgb_zone", "rgb_resize", "rgb_restart", "rgb_profile_apply"];
 
 /** Runs a command that changes lights or sets OpenRGB up, then looks again. */
 async function rgbDo(command, args, slow) {
@@ -561,12 +563,81 @@ function rgbSetup(view) {
   return null;
 }
 
+/** Runs a command about saved looks, then shows the new list. */
+async function profileDo(command, args) {
+  await call(command, args).catch(() => {});
+  rgb.seen = "";
+  await loadRgb();
+}
+
+/** Saving how the lights look, and giving games a look of their own. */
+function rgbProfiles() {
+  if (!rgb.view?.devices.length || !rgb.profiles) return null;
+  const { names, games } = rgb.profiles;
+  const name = h("input", { type: "text", dir: "auto", maxLength: 40, placeholder: t("profiles.name"), "aria-label": t("profiles.name") });
+  const save = () => {
+    const value = name.value.trim() || t("profiles.default", { n: names.length + 1 });
+    profileDo("rgb_profile_save", { name: value });
+  };
+  const options = (list) => list.map(([value, label]) => h("option", { value }, label));
+  const titles = state.snapshot.games.map((game) => [game.id, nameOf(game)]);
+  const game = h("select", { "aria-label": t("profiles.game") }, options(titles));
+  const look = h("select", { "aria-label": t("profiles.look") }, options(names.map((n) => [n, n])));
+  return h(
+    "section",
+    { className: "group" },
+    h("h4", {}, t("profiles.title")),
+    h(
+      "div",
+      { className: "sheet" },
+      h("div", { className: "row" }, name, h("button", { type: "button", onclick: save }, t("profiles.save"))),
+      names.map((profile) =>
+        h(
+          "div",
+          { className: "row" },
+          h("b", { dir: "auto" }, profile),
+          h(
+            "div",
+            { className: "buttons" },
+            h("button", { type: "button", onclick: () => rgbDo("rgb_profile_apply", { name: profile }) }, t("profiles.apply")),
+            h("button", { type: "button", onclick: () => profileDo("rgb_profile_delete", { name: profile }) }, t("profiles.delete")),
+          ),
+        ),
+      ),
+      names.length
+        ? h(
+            "div",
+            { className: "row" },
+            h("span", {}, t("profiles.whilePlaying")),
+            h(
+              "div",
+              { className: "buttons" },
+              game,
+              look,
+              h("button", { type: "button", onclick: () => profileDo("rgb_profile_game", { id: game.value, name: look.value }) }, t("profiles.set")),
+            ),
+          )
+        : null,
+      titles
+        .filter(([id]) => games[id])
+        .map(([id, title]) =>
+          h(
+            "div",
+            { className: "row" },
+            h("span", { dir: "auto" }, `${title} ← ${games[id]}`),
+            h("button", { type: "button", onclick: () => profileDo("rgb_profile_game", { id, name: null }) }, t("profiles.delete")),
+          ),
+        ),
+    ),
+  );
+}
+
 function renderControl() {
   if (state.page !== "control" || !state.snapshot) return;
   const page = document.getElementById("control");
   const scroll = page.scrollTop;
   const view = rgb.view;
-  rgb.seen = JSON.stringify([view, rgb.busy]);
+  rgb.seen = JSON.stringify([view, rgb.busy, rgb.profiles]);
   if (!shown(rgb.part)) rgb.part = "all";
   const content = [
     h(
@@ -590,6 +661,7 @@ function renderControl() {
     rgbDoctor(view),
     rgbTabs(),
     h("div", { className: "rgb-stage" }, rgbPreview(), rgbPanel()),
+    rgbProfiles(),
     h(
       "details",
       { className: "rgb-help", id: "rgb-help" },

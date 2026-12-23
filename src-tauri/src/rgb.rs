@@ -3,13 +3,15 @@
 //! it: when the user asks, Windows' package manager installs it, together with
 //! the PawnIO driver it needs to reach memory and some motherboards.
 
+use crate::state::Shared;
 use crate::windows;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tabesh_core::effects;
@@ -528,6 +530,15 @@ fn stop(indices: &[u32]) {
     engine().jobs.retain(|job| !indices.contains(&job.index));
 }
 
+fn begin(job: Job) {
+    let mut engine = engine();
+    engine.jobs.push(job);
+    if !engine.running {
+        engine.running = true;
+        thread::spawn(animate);
+    }
+}
+
 /// One frame of one effect.
 fn paint(client: &mut Client<TcpStream>, job: &Job, seconds: f32) -> bool {
     let count = if job.per_light {
@@ -610,7 +621,7 @@ pub async fn rgb_effect(
                 unable += 1;
                 continue;
             };
-            engine().jobs.push(Job {
+            begin(Job {
                 index,
                 device,
                 per_light,
@@ -620,12 +631,235 @@ pub async fn rgb_effect(
             });
         }
         client.count().map_err(failed)?;
-        let mut engine = engine();
-        if !engine.running && !engine.jobs.is_empty() {
-            engine.running = true;
-            thread::spawn(animate);
-        }
         Ok(unable)
     })
     .await
+}
+
+// ---------- saved looks ----------
+
+/// How one device looked.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Saved {
+    device: String,
+    /// One of Tabesh's own effects: its style, palette and brightness.
+    effect: Option<(String, Vec<Color>, u8)>,
+    mode: String,
+    color: Option<Color>,
+    brightness: Option<u8>,
+    speed: Option<u8>,
+    /// Each light's own colour, in the mode that has them.
+    lights: Vec<Color>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    pub devices: Vec<Saved>,
+}
+
+fn capture() -> io::Result<Vec<Saved>> {
+    let mut client = connect()?;
+    let devices = client.devices()?;
+    let engine = engine();
+    Ok((0..)
+        .zip(devices)
+        .map(|(index, device)| {
+            let mode = device.modes.get(device.active);
+            let own = |kind: u32| mode.filter(|mode| mode.color_mode == kind);
+            Saved {
+                effect: engine
+                    .jobs
+                    .iter()
+                    .find(|job| job.index == index)
+                    .map(|job| (job.style.clone(), job.palette.clone(), job.brightness)),
+                mode: mode.map(|mode| mode.name.clone()).unwrap_or_default(),
+                color: own(2).and_then(|mode| mode.colors.first().copied()),
+                brightness: mode.and_then(Mode::brightness_percent),
+                speed: mode.and_then(Mode::speed_percent),
+                lights: own(1).map(|_| device.colors.clone()).unwrap_or_default(),
+                device: device.name,
+            }
+        })
+        .collect())
+}
+
+/// Shows a saved look on the devices that are still there.
+fn show_saved(saved: &[Saved]) -> io::Result<()> {
+    let mut client = connect()?;
+    let mut left: Vec<&Saved> = saved.iter().collect();
+    for index in 0..client.count()? {
+        let mut device = client.device(index)?;
+        // Two devices of one name keep their order.
+        let Some(at) = left.iter().position(|saved| saved.device == device.name) else {
+            continue;
+        };
+        let wanted = left.remove(at);
+        stop(&[index]);
+        if client.wake(index, &device)? {
+            thread::sleep(Duration::from_millis(400));
+            device = client.device(index)?;
+        }
+        if let Some((style, palette, brightness)) = &wanted.effect {
+            if let Some(per_light) = client.prepare(index, &device)? {
+                begin(Job {
+                    index,
+                    device,
+                    per_light,
+                    style: style.clone(),
+                    palette: palette.clone(),
+                    brightness: *brightness,
+                });
+            }
+        } else if wanted.lights.is_empty()
+            || !client.set_lights(index, &device, &wanted.lights)?
+        {
+            let mode = device.modes.iter().position(|m| m.name == wanted.mode);
+            if let Some(at) = mode {
+                let (color, brightness, speed) = (wanted.color, wanted.brightness, wanted.speed);
+                client.set_mode(index, &device, at, color, brightness, speed)?;
+            }
+        }
+    }
+    client.count().map(drop)
+}
+
+#[derive(Serialize)]
+pub struct Profiles {
+    names: Vec<String>,
+    /// The look each game brings with it.
+    games: BTreeMap<String, String>,
+}
+
+#[tauri::command]
+pub fn rgb_profiles(shared: tauri::State<'_, Arc<Shared>>) -> Profiles {
+    let (profiles, games) = shared.lighting();
+    Profiles {
+        names: profiles.into_iter().map(|profile| profile.name).collect(),
+        games,
+    }
+}
+
+/// Remembers how the lights look now, replacing a profile of the same name.
+#[tauri::command]
+pub async fn rgb_profile_save(
+    name: String,
+    shared: tauri::State<'_, Arc<Shared>>,
+) -> Result<(), String> {
+    let name: String = name.trim().chars().take(40).collect();
+    if name.is_empty() {
+        return Err("rgb_failed".into());
+    }
+    let devices = blocking(|| capture().map_err(|_| "rgb_failed".to_string())).await?;
+    shared
+        .update_settings(|s| {
+            let profile = Profile { name, devices };
+            match s.lighting.iter_mut().find(|p| p.name == profile.name) {
+                Some(same) => *same = profile,
+                None => s.lighting.push(profile),
+            }
+        })
+        .map_err(|error| format!("save_failed:{error}"))
+}
+
+#[tauri::command]
+pub async fn rgb_profile_apply(
+    name: String,
+    shared: tauri::State<'_, Arc<Shared>>,
+) -> Result<usize, String> {
+    let (profiles, _) = shared.lighting();
+    let found = profiles.into_iter().find(|p| p.name == name);
+    let profile = found.ok_or("rgb_failed")?;
+    blocking(move || {
+        show_saved(&profile.devices).map_err(|_| "rgb_failed".to_string())?;
+        Ok(0)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn rgb_profile_delete(
+    name: String,
+    shared: tauri::State<'_, Arc<Shared>>,
+) -> Result<(), String> {
+    shared
+        .update_settings(|s| {
+            s.lighting.retain(|p| p.name != name);
+            s.game_lighting.retain(|_, used| *used != name);
+        })
+        .map_err(|error| format!("save_failed:{error}"))
+}
+
+#[tauri::command]
+pub fn rgb_profile_game(
+    id: String,
+    name: Option<String>,
+    shared: tauri::State<'_, Arc<Shared>>,
+) -> Result<(), String> {
+    shared
+        .update_settings(|s| match name {
+            Some(name) => {
+                s.game_lighting.insert(id, name);
+            }
+            None => {
+                s.game_lighting.remove(&id);
+            }
+        })
+        .map_err(|error| format!("save_failed:{error}"))
+}
+
+/// Changes the lights as games with a look of their own start and stop, and
+/// puts back what was there before.
+pub fn follow(shared: &Arc<Shared>) {
+    /// The game whose look is on, and what to go back to.
+    static ON: Mutex<Option<(String, Vec<Saved>)>> = Mutex::new(None);
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering;
+
+    let (profiles, games) = shared.lighting();
+    let running = {
+        let states = shared.games();
+        let on = ON.lock().unwrap_or_else(PoisonError::into_inner);
+        let runs = |id: &str| states.get(id).is_some_and(|s| !s.pids.is_empty());
+        // The one already on stays while it runs.
+        on.as_ref()
+            .map(|(id, _)| id.clone())
+            .filter(|id| runs(id) && games.contains_key(id))
+            .or_else(|| games.keys().find(|id| runs(id)).cloned())
+    };
+    let current = {
+        let on = ON.lock().unwrap_or_else(PoisonError::into_inner);
+        on.as_ref().map(|(id, _)| id.clone())
+    };
+    if running == current || BUSY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let wanted = running.and_then(|id| {
+        let name = games.get(&id)?;
+        let profile = profiles.into_iter().find(|p| p.name == *name)?;
+        Some((id, profile))
+    });
+    // Talking to OpenRGB must not hold up the monitor.
+    thread::spawn(move || {
+        let mut on = ON.lock().unwrap_or_else(PoisonError::into_inner).take();
+        match wanted {
+            Some((id, profile)) => {
+                let before = match on.take() {
+                    Some((_, before)) => Some(before),
+                    None => capture().ok(),
+                };
+                if let Some(before) = before {
+                    let _ = show_saved(&profile.devices);
+                    on = Some((id, before));
+                }
+            }
+            None => {
+                if let Some((_, before)) = on.take() {
+                    let _ = show_saved(&before);
+                }
+            }
+        }
+        *ON.lock().unwrap_or_else(PoisonError::into_inner) = on;
+        BUSY.store(false, Ordering::Relaxed);
+    });
 }

@@ -8,6 +8,7 @@
 
 use crate::menu;
 use crate::rtss;
+use crate::benchmark;
 use crate::settings::{Hotkey, Layout, OverlaySettings, Renderer};
 use crate::state::Shared;
 use crate::windows::{self, wide};
@@ -34,6 +35,8 @@ const TIMER: usize = 1;
 const HOTKEY: i32 = 1;
 /// Alt+W, for the cheat menu.
 const MENU_HOTKEY: i32 = 2;
+/// Ctrl+Shift+B starts and stops a benchmark.
+const BENCH_HOTKEY: i32 = 3;
 /// Unscaled (96 DPI, 100% size) measurements.
 const PADDING: i32 = 14;
 const HEADER: i32 = 22;
@@ -81,6 +84,8 @@ struct Local {
     hotkey: Option<Hotkey>,
     /// Whether Alt+W is registered.
     menu_key: bool,
+    /// Whether Ctrl+Shift+B is registered.
+    bench_key: bool,
     interval: u32,
 }
 
@@ -153,12 +158,19 @@ unsafe extern "system" fn window_proc(
         WM_TIMER => {
             apply_preferences(window);
             watch_menu(window);
+            watch_benchmark(window);
             update(window);
             0
         }
         WM_HOTKEY if wparam == MENU_HOTKEY as WPARAM => {
             if let (Some(app), Some(shared)) = (APP.get(), SHARED.get()) {
                 menu::toggle(app, shared);
+            }
+            0
+        }
+        WM_HOTKEY if wparam == BENCH_HOTKEY as WPARAM => {
+            if let Some(shared) = SHARED.get() {
+                benchmark::toggle(shared);
             }
             0
         }
@@ -199,6 +211,31 @@ fn watch_menu(window: HWND) {
             } else {
                 UnregisterHotKey(window, MENU_HOTKEY);
                 local.menu_key = false;
+            }
+        }
+    });
+}
+
+/// Like Alt+W, the benchmark's keys are taken only while a game runs.
+fn watch_benchmark(window: HWND) {
+    let Some(shared) = SHARED.get() else { return };
+    let wanted = shared.games().values().any(|game| !game.pids.is_empty());
+    LOCAL.with_borrow_mut(|local| {
+        if wanted == local.bench_key {
+            return;
+        }
+        // SAFETY: the id is ours.
+        unsafe {
+            if wanted {
+                local.bench_key = RegisterHotKey(
+                    window,
+                    BENCH_HOTKEY,
+                    MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT,
+                    u32::from(b'B'),
+                ) != 0;
+            } else {
+                UnregisterHotKey(window, BENCH_HOTKEY);
+                local.bench_key = false;
             }
         }
     });
@@ -267,8 +304,7 @@ fn target(shared: &Shared) -> Option<(&'static dyn Game, OverlaySettings, Rect, 
     let game = {
         let games = shared.games();
         catalog()
-            .iter()
-            .copied()
+            .into_iter()
             .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))?
     };
     let settings = shared.overlay_settings(game.id());
@@ -308,8 +344,7 @@ fn fill_screen(shared: &Shared) {
     let game = {
         let games = shared.games();
         catalog()
-            .iter()
-            .copied()
+            .into_iter()
             .find(|g| games.get(g.id()).is_some_and(|s| s.pids.contains(&pid)))
     };
     let Some(game) = game else { return };
@@ -506,14 +541,22 @@ fn update(window: HWND) {
 
 /// The overlay's title, unless it is switched off.
 fn title(shared: &Shared, game: &dyn Game, settings: &OverlaySettings) -> Option<String> {
-    settings.show_title.then(|| match settings.layout {
+    let title = settings.show_title.then(|| match settings.layout {
         _ if settings.title.is_some() => settings.title.clone().unwrap_or_default(),
         Layout::Panel => {
             let name = shared.page_settings(game.id()).name;
             format!("TABESH  ·  {}", name.as_deref().unwrap_or(game.title()))
         }
         Layout::Bar => "TABESH".to_string(),
-    })
+    });
+    // Seen in the game, so a recording is not forgotten.
+    if benchmark::on() {
+        return Some(match title {
+            Some(title) => format!("● REC  ·  {title}"),
+            None => "● REC".to_string(),
+        });
+    }
+    title
 }
 
 /// Whether the window takes up its whole monitor, as full screen does.

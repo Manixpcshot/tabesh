@@ -185,6 +185,7 @@ mod tests {
             name: "javaw.exe".into(),
             args: args.iter().map(|s| s.to_string()).collect(),
             window_titles: titles.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
         };
         let game = MinecraftJava;
         assert!(game.is_game_process(&java(&["net.minecraft.client.main.Main"], &[])));

@@ -28,6 +28,20 @@ pub struct Settings {
     pub rtss_declined: bool,
     /// Games pinned to the front of the library.
     pub favorites: BTreeSet<String>,
+    /// Programs the user added to the library.
+    pub custom_games: Vec<CustomGame>,
+    /// Store games the user took out of it.
+    pub hidden_games: BTreeSet<String>,
+    /// Saved lighting looks, and the one each game brings with it.
+    pub lighting: Vec<crate::rgb::Profile>,
+    pub game_lighting: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomGame {
+    pub id: String,
+    pub title: String,
+    pub program: PathBuf,
 }
 
 /// App-wide choices.
@@ -84,6 +98,12 @@ pub struct Preferences {
     pub ram_auto: String,
     /// Ask for administrator rights as Tabesh starts, so nothing asks later.
     pub run_as_admin: bool,
+    /// Show every game the stores have installed, not only the known ones.
+    pub all_games: bool,
+    /// Closing the window keeps Tabesh beside the clock, counting play time.
+    pub close_to_tray: bool,
+    /// Degrees Celsius that bring a warning; zero for none.
+    pub temp_alert: u32,
 }
 
 impl Preferences {
@@ -92,6 +112,7 @@ impl Preferences {
         self.wallpaper_dim = self.wallpaper_dim.min(95);
         self.zoom = self.zoom.clamp(80, 150);
         self.refresh_ms = self.refresh_ms.clamp(250, 2000);
+        self.temp_alert = self.temp_alert.min(110);
     }
 }
 
@@ -124,6 +145,9 @@ impl Default for Preferences {
             library_sort: "default".into(),
             ram_auto: "off".into(),
             run_as_admin: true,
+            all_games: true,
+            close_to_tray: true,
+            temp_alert: 0,
         }
     }
 }
@@ -402,6 +426,10 @@ impl Settings {
         self.pages = backup.pages;
         self.game_paths = backup.game_paths;
         self.favorites = backup.favorites;
+        self.custom_games = backup.custom_games;
+        self.hidden_games = backup.hidden_games;
+        self.lighting = backup.lighting;
+        self.game_lighting = backup.game_lighting;
         true
     }
 

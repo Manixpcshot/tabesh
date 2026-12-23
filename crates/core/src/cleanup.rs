@@ -1,7 +1,7 @@
 //! Measuring and emptying the folders where temporary files pile up.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,6 +59,47 @@ pub fn sweep(folder: &Path, before: SystemTime, wanted: fn(&str) -> bool, remove
     tally
 }
 
+/// Where browsers keep copies of web pages, under the local application data
+/// folder. A browser for which `running` says yes is left out, since its cache
+/// is in use. Cookies, history and passwords are elsewhere.
+pub fn browser_caches(local: &Path, running: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    const CHROMIUM: [(&str, &str); 4] = [
+        ("chrome.exe", "Google/Chrome/User Data"),
+        ("msedge.exe", "Microsoft/Edge/User Data"),
+        ("brave.exe", "BraveSoftware/Brave-Browser/User Data"),
+        ("vivaldi.exe", "Vivaldi/User Data"),
+    ];
+    const PARTS: [&str; 3] = ["Cache", "Code Cache", "GPUCache"];
+    let inside = |folder: &Path| -> Vec<PathBuf> {
+        fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect()
+    };
+    let mut found = Vec::new();
+    for (program, data) in CHROMIUM {
+        if running(program) {
+            continue;
+        }
+        for profile in inside(&local.join(data)) {
+            found.extend(PARTS.map(|part| profile.join(part)));
+        }
+    }
+    if !running("firefox.exe") {
+        let profiles = inside(&local.join("Mozilla/Firefox/Profiles"));
+        found.extend(profiles.iter().map(|profile| profile.join("cache2")));
+    }
+    if !running("opera.exe") {
+        let editions = inside(&local.join("Opera Software"));
+        found.extend(editions.iter().map(|edition| edition.join("Cache")));
+    }
+    found.retain(|folder| folder.is_dir());
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +125,19 @@ mod tests {
         sweep(&root, later, |_| true, true);
         assert!(root.exists() && !root.join("deep").exists());
         fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
+    fn finds_the_caches_of_closed_browsers_only() {
+        let local = std::env::temp_dir().join(format!("tabesh-browsers-{}", std::process::id()));
+        let chrome = local.join("Google/Chrome/User Data/Default/Cache");
+        let firefox = local.join("Mozilla/Firefox/Profiles/x.default/cache2");
+        fs::create_dir_all(&chrome).unwrap();
+        fs::create_dir_all(&firefox).unwrap();
+
+        let found = browser_caches(&local, |program| program == "firefox.exe");
+        assert_eq!(found, [chrome]);
+        assert_eq!(browser_caches(&local, |_| false).len(), 2);
+        fs::remove_dir_all(local).unwrap();
     }
 }
