@@ -25,6 +25,9 @@ jobs:
       - name: Test and build the Muck plugin
         run: ./scripts/build-muck.ps1
 
+      - name: Build the sensor reader
+        run: ./scripts/build-sensors.ps1
+
       - name: Test core
         run: cargo test --locked -p tabesh-core
 

@@ -10,6 +10,7 @@ pub mod frames;
 pub mod games;
 pub mod overlay;
 pub mod rgb;
+pub mod sensors;
 pub mod stores;
 pub mod system;
 pub mod update;

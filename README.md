@@ -63,9 +63,13 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   are drawn by Tabesh while it is open.
 - **Cleaner**: frees memory programs are not using (by hand, when a game starts or whenever
   memory fills up) and empties temporary files, crash reports, caches and the Recycle Bin.
-- **Drives**: temperature, health and SMART readings of every drive, read with
-  [smartmontools](https://www.smartmontools.org) (GPL-2.0). Tabesh can install it with
-  `winget`; reading needs administrator rights, so Windows asks once per session.
+- **Stats**: processor, graphics card, memory, motherboard, fans, drives and system
+  specifications, with temperatures, power, clocks and two-minute graphs. Load and specs need
+  nothing; temperatures and power are read by an elevated helper built on
+  [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)'s library
+  (MPL-2.0, included), with the PawnIO driver for the processor and motherboard. Drive health is
+  read with [smartmontools](https://www.smartmontools.org) (GPL-2.0), which Tabesh can install.
+  Windows asks for permission once per session.
 - **Themes**: each colour theme has its own app icon, shown in the window, the taskbar and the
   logo. The program file and its shortcuts keep the Tabesh sun.
 - **Library**: pin favourite games and sort by name, most played or recently played.
@@ -106,6 +110,7 @@ fine) while you play.
 
 ```powershell
 cargo test -p tabesh-core           # game detection and overlay logic (any OS)
+./scripts/build-sensors.ps1         # the Stats page's sensor reader (.NET SDK)
 npx @tauri-apps/cli@2 dev           # run the app (Windows)
 npx @tauri-apps/cli@2 build         # portable exe and installer (Windows)
 ```

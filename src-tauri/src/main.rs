@@ -22,6 +22,9 @@ mod rtss;
 mod screen;
 mod sensors;
 mod settings;
+mod shm;
+mod specs;
+mod stats;
 mod state;
 mod typing;
 mod updater;
@@ -33,6 +36,15 @@ use tauri::Manager;
 fn main() {
     // The elevated frame timing helper, not the launcher.
     let args: Vec<String> = std::env::args().collect();
+    // The elevated sensor reader's starter, not the launcher.
+    if let [_, flag, launcher] = args.as_slice() {
+        if flag == "--sensors" {
+            if let Ok(launcher) = launcher.parse() {
+                stats::run(launcher);
+            }
+            return;
+        }
+    }
     // The elevated reader of drive health, not the launcher either.
     if let [_, flag, launcher] = args.as_slice() {
         if flag == "--disks" {
@@ -148,6 +160,10 @@ fn main() {
             disks::disks_view,
             disks::disks_install,
             disks::disks_read,
+            stats::sensors_view,
+            stats::sensors_start,
+            stats::sensors_driver,
+            specs::specs,
             icon::set_app_icon,
         ])
         .build(tauri::generate_context!())

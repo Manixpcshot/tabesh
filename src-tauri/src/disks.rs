@@ -6,7 +6,8 @@
 //! (`--disks`) does it and hands the reports to the running launcher through a
 //! piece of shared memory. It ends with the launcher.
 
-use crate::windows::{self, wide};
+use crate::shm::Table;
+use crate::windows;
 use crate::{http, updater};
 use serde::Serialize;
 use serde_json::Value;
@@ -14,15 +15,12 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::ptr::null;
-use std::sync::atomic::{fence, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 use tabesh_core::update::parse_sha256;
 use tabesh_core::{Hive, System};
-use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
-use windows_sys::Win32::System::Memory::*;
+use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
 };
@@ -32,79 +30,9 @@ const SETUP_URL: &str = "https://github.com/smartmontools/smartmontools/releases
 const SETUP_SHA256: &str =
     "sha256:896337fcc253220614cf8cdbd5cf2321c5aa326a37a04160a672a281e6104c70";
 
-const BYTES: usize = 1 << 20;
-const WORDS: usize = BYTES / 4;
-/// The counter (odd while writing), the length, then the text.
-const HEADER: usize = 2;
+const NAME: &str = "Local\\TabeshDisks";
 /// Between readings, in milliseconds.
 const PAUSE: u32 = 10_000;
-
-/// The shared words; mapped for the rest of the process's life.
-struct Table(&'static [AtomicU32]);
-
-impl Table {
-    fn map(create: bool) -> Option<Self> {
-        let name = wide("Local\\TabeshDisks");
-        // SAFETY: a NUL-terminated name; the handle and view are checked. The
-        // view is never unmapped, so the slice stays valid, and every access
-        // to it is atomic.
-        unsafe {
-            let mapping = if create {
-                CreateFileMappingW(
-                    INVALID_HANDLE_VALUE,
-                    null(),
-                    PAGE_READWRITE,
-                    0,
-                    BYTES as u32,
-                    name.as_ptr(),
-                )
-            } else {
-                OpenFileMappingW(FILE_MAP_ALL_ACCESS, 0, name.as_ptr())
-            };
-            if mapping.is_null() {
-                return None;
-            }
-            let view = MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, BYTES);
-            if view.Value.is_null() {
-                CloseHandle(mapping);
-                return None;
-            }
-            Some(Self(std::slice::from_raw_parts(view.Value.cast(), WORDS)))
-        }
-    }
-
-    fn write(&self, data: &[u8]) {
-        if data.len() > (WORDS - HEADER) * 4 {
-            return;
-        }
-        let counter = self.0[0].load(Ordering::Relaxed) | 1;
-        self.0[0].store(counter, Ordering::Relaxed);
-        fence(Ordering::Release);
-        self.0[1].store(data.len() as u32, Ordering::Relaxed);
-        for (word, chunk) in self.0[HEADER..].iter().zip(data.chunks(4)) {
-            let mut bytes = [0; 4];
-            bytes[..chunk.len()].copy_from_slice(chunk);
-            word.store(u32::from_le_bytes(bytes), Ordering::Relaxed);
-        }
-        self.0[0].store(counter.wrapping_add(1), Ordering::Release);
-    }
-
-    /// The counter and text of the last finished write.
-    fn read(&self) -> Option<(u32, Vec<u8>)> {
-        let counter = self.0[0].load(Ordering::Acquire);
-        if counter == 0 || counter & 1 != 0 {
-            return None;
-        }
-        let length = (self.0[1].load(Ordering::Relaxed) as usize).min((WORDS - HEADER) * 4);
-        let mut data: Vec<u8> = self.0[HEADER..HEADER + length.div_ceil(4)]
-            .iter()
-            .flat_map(|word| word.load(Ordering::Relaxed).to_le_bytes())
-            .collect();
-        data.truncate(length);
-        fence(Ordering::Acquire);
-        (self.0[0].load(Ordering::Relaxed) == counter).then_some((counter, data))
-    }
-}
 
 /// Where the installer puts smartctl. Asked of the registry, which only an
 /// administrator can change, because the elevated reader runs what it finds.
@@ -166,7 +94,7 @@ pub fn run(launcher: u32) {
     if parent.is_null() {
         return;
     }
-    if let Some(table) = Table::map(false) {
+    if let Some(table) = Table::map(NAME, false) {
         let mut drives = Vec::new();
         loop {
             drives = read_drives(&drives);
@@ -187,7 +115,7 @@ pub fn run(launcher: u32) {
 /// The launcher's side.
 fn table() -> Option<&'static Table> {
     static TABLE: OnceLock<Option<Table>> = OnceLock::new();
-    TABLE.get_or_init(|| Table::map(true)).as_ref()
+    TABLE.get_or_init(|| Table::map(NAME, true)).as_ref()
 }
 
 /// The last counter seen and when it changed.
