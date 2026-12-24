@@ -661,16 +661,16 @@ finally {
 # The frame timing helper, standing in for the launcher that would create the
 # shared memory and ask about a game. A launcher closed a moment ago may still
 # be letting go of its own.
-$map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen('Local\TabeshFrames', 132)
+$map = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen('Local\TabeshFrames', 516)
 $view = $map.CreateViewAccessor()
 $game = Start-Process "$gameDir\GTA5.exe" -PassThru
 $helper = Start-Process (Resolve-Path $Portable) -PassThru -ArgumentList '--frames', $PID, "`"$env:USERDOMAIN\$env:USERNAME`""
 try {
     $view.Write(4, [uint32] $game.Id)
     Wait-Until 'the helper reports the frame rate' {
-        $view.ReadUInt32(36) -eq $game.Id -and $view.ReadSingle(40) -ge 20
+        $view.ReadUInt32(132) -eq $game.Id -and $view.ReadSingle(136) -ge 20
     }
-    Write-Host "::notice::frame timing helper: $($view.ReadSingle(40)) FPS, 1% low $($view.ReadSingle(44))"
+    Write-Host "::notice::frame timing helper: $($view.ReadSingle(136)) FPS, 1% low $($view.ReadSingle(140))"
 }
 finally {
     Stop-Process $game, $helper -Force -ErrorAction SilentlyContinue
