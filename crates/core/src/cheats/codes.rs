@@ -59,6 +59,10 @@ const SIMS: &[u16] = &[0x1D, 0x2A, 0x2E];
 
 /// A console that stays open until its key is pressed again.
 const STAYS: Entry = entry(CONSOLE, true, CONSOLE);
+/// Ctrl and X, SimCity 4's cheat box.
+const CTRL_X: &[u16] = &[0x1D, 0x2D];
+/// Alt and the key below Escape, Bannerlord's console.
+const ALT_CONSOLE: &[u16] = &[0x38, 0x29];
 /// Letters pressed during play, with nothing to open or send.
 const PLAIN: Entry = entry(&[], false, &[]);
 
@@ -386,6 +390,193 @@ static AGE_OF_EMPIRES_2: Typed = Typed {
     ],
 };
 
+static TRUCK_SIMULATOR: Typed = Typed {
+    how: "truck",
+    entry: STAYS,
+    codes: &[
+        named("world", "traffic_off", "g_traffic 0"),
+        named("world", "traffic_on", "g_traffic 1"),
+        named("world", "noon", "g_set_time 12"),
+        named("world", "midnight", "g_set_time 0"),
+        named("world", "time_fast", "warp 5"),
+        named("world", "time_normal", "warp 1"),
+    ],
+};
+
+static SIMS_3: Typed = Typed {
+    how: "sims",
+    entry: entry(SIMS, true, &[]),
+    codes: &[
+        named("setup", "enable", "testingcheatsenabled true"),
+        named("money", "money", "motherlode"),
+        named("money", "money_small", "kaching"),
+        named("money", "free_build", "freerealestate on"),
+        named("world", "build_anything", "moveobjects on"),
+    ],
+};
+
+static SIMS_2: Typed = Typed {
+    how: "simbox",
+    entry: entry(SIMS, true, &[]),
+    codes: &[
+        named("money", "money", "motherlode"),
+        named("money", "money_small", "kaching"),
+        named("world", "build_anything", "moveobjects on"),
+    ],
+};
+
+static SIMS_1: Typed = Typed {
+    how: "simbox",
+    entry: entry(SIMS, true, &[]),
+    codes: &[
+        named("money", "money_small", "rosebud"),
+        named("world", "build_anything", "move_objects on"),
+    ],
+};
+
+static SIMCITY_4: Typed = Typed {
+    how: "simcity",
+    entry: entry(CTRL_X, true, &[]),
+    codes: &[
+        named("money", "money_small", "weaknesspays"),
+        named("world", "free_power", "fightthepower"),
+        named("world", "free_water", "howdryiam"),
+        named("money", "unlock_rewards", "you don't deserve it"),
+    ],
+};
+
+static STARCRAFT: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "money", "show me the money"),
+        named("player", "god", "power overwhelming"),
+        named("world", "instant_build", "operation cwal"),
+        named("world", "all_map", "black sheep wall"),
+        named("combat", "win", "there is no cow level"),
+    ],
+};
+
+static WARCRAFT_3: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("player", "god", "whosyourdaddy"),
+        named("money", "gold", "keysersoze 1000"),
+        named("money", "wood", "leafittome 1000"),
+        named("world", "instant_build", "warpten"),
+        named("world", "all_map", "iseedeadpeople"),
+    ],
+};
+
+static AGE_OF_EMPIRES_2_HD: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "food", "cheese steak jimmy's"),
+        named("money", "wood", "lumberjack"),
+        named("money", "gold", "robin hood"),
+        named("money", "stone", "rock on"),
+        named("world", "all_map", "marco"),
+        named("world", "no_fog", "polo"),
+        named("world", "instant_build", "aegis"),
+        named("combat", "win", "i r winner"),
+    ],
+};
+
+static HEARTS_OF_IRON_4: Typed = Typed {
+    how: "paradox",
+    entry: STAYS,
+    codes: &[
+        named("money", "political_power", "pp 999"),
+        named("money", "manpower", "manpower 1000000"),
+        named("world", "all_map", "fow"),
+        named("world", "instant_build", "instantconstruction"),
+    ],
+};
+
+static CRUSADER_KINGS_3: Typed = Typed {
+    how: "paradox",
+    entry: STAYS,
+    codes: &[
+        named("money", "money", "gold 5000"),
+        named("money", "prestige", "prestige 5000"),
+        named("money", "piety", "piety 5000"),
+    ],
+};
+
+static EUROPA_4: Typed = Typed {
+    how: "paradox",
+    entry: STAYS,
+    codes: &[
+        named("money", "money", "cash 5000"),
+        named("money", "manpower", "manpower 1000"),
+        named("money", "admin_power", "adm 999"),
+        named("money", "diplo_power", "dip 999"),
+        named("money", "military_power", "mil 999"),
+    ],
+};
+
+static STELLARIS: Typed = Typed {
+    how: "paradox",
+    entry: STAYS,
+    codes: &[
+        named("money", "energy", "cash 5000"),
+        named("money", "influence", "influence 500"),
+        named("money", "research_all", "research_technologies"),
+        named("world", "instant_build", "instant_build"),
+        named("world", "all_map", "survey"),
+    ],
+};
+
+static FACTORIO: Typed = Typed {
+    how: "factorio",
+    entry: STAYS,
+    codes: &[
+        named("player", "creative", "/c game.player.cheat_mode=true"),
+        named("money", "research_all", "/c game.player.force.research_all_technologies()"),
+        named("player", "speed", "/c game.player.character_running_speed_modifier=1"),
+    ],
+};
+
+static DONT_STARVE: Typed = Typed {
+    how: "dontstarve",
+    entry: entry(CONSOLE, true, &[]),
+    codes: &[
+        named("player", "god", "c_godmode()"),
+        named("money", "free_craft", "c_freecrafting()"),
+        named("player", "health", "c_sethealth(1)"),
+    ],
+};
+
+static BANNERLORD: Typed = Typed {
+    how: "bannerlord",
+    entry: entry(ALT_CONSOLE, true, ALT_CONSOLE),
+    codes: &[
+        named("money", "money", "campaign.add_gold_to_hero 100000"),
+    ],
+};
+
+static WITCHER_3: Typed = Typed {
+    how: "witcher",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("money", "money", "addmoney(10000)"),
+        named("player", "level_up", "levelup"),
+    ],
+};
+
+static GARRYS_MOD: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("setup", "enable", "sv_cheats 1"),
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+    ],
+};
+
 pub static MINECRAFT_JAVA: Typed = Typed {
     how: "minecraft",
     entry: entry(SLASH, true, &[]),
@@ -486,6 +677,96 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &["ageofempiresiidefinitiveedition"],
         &AGE_OF_EMPIRES_2,
     ),
+    (
+        "Euro Truck Simulator 2",
+        &["eurotrucksimulator2"],
+        &TRUCK_SIMULATOR,
+    ),
+    (
+        "American Truck Simulator",
+        &["americantrucksimulator"],
+        &TRUCK_SIMULATOR,
+    ),
+    (
+        "The Sims 3",
+        &["thesims3"],
+        &SIMS_3,
+    ),
+    (
+        "The Sims 2",
+        &["thesims2", "thesims2legacycollection"],
+        &SIMS_2,
+    ),
+    (
+        "The Sims (1)",
+        &["thesims", "thesimslegacycollection"],
+        &SIMS_1,
+    ),
+    (
+        "SimCity 4",
+        &["simcity4", "simcity4deluxe", "simcity4deluxeedition"],
+        &SIMCITY_4,
+    ),
+    (
+        "StarCraft · StarCraft: Remastered",
+        &["starcraft", "starcraftremastered"],
+        &STARCRAFT,
+    ),
+    (
+        "Warcraft III",
+        &["warcraftiii", "warcraftiiireforged"],
+        &WARCRAFT_3,
+    ),
+    (
+        "Age of Empires II: HD Edition",
+        &["ageofempiresii2013", "ageofempiresiihdedition"],
+        &AGE_OF_EMPIRES_2_HD,
+    ),
+    (
+        "Hearts of Iron IV",
+        &["heartsofironiv"],
+        &HEARTS_OF_IRON_4,
+    ),
+    (
+        "Crusader Kings III",
+        &["crusaderkingsiii"],
+        &CRUSADER_KINGS_3,
+    ),
+    (
+        "Europa Universalis IV",
+        &["europauniversalisiv"],
+        &EUROPA_4,
+    ),
+    (
+        "Stellaris",
+        &["stellaris"],
+        &STELLARIS,
+    ),
+    (
+        "Factorio",
+        &["factorio"],
+        &FACTORIO,
+    ),
+    (
+        "Don't Starve",
+        &["dontstarve"],
+        &DONT_STARVE,
+    ),
+    (
+        "Mount & Blade II: Bannerlord",
+        &["mountbladeiibannerlord"],
+        &BANNERLORD,
+    ),
+    (
+        "The Witcher 3: Wild Hunt",
+        &["thewitcher3wildhunt", "thewitcher3wildhuntcompleteedition", "thewitcher3wildhuntgameoftheyearedition"],
+        &WITCHER_3,
+    ),
+    (
+        "Garry's Mod",
+        &["garrysmod"],
+        &GARRYS_MOD,
+    ),
 ];
 
 /// Letters and digits only, in lower case: stores differ in the rest.
@@ -535,6 +816,9 @@ pub fn keystrokes(text: &str) -> Option<Vec<(u16, bool)>> {
                 '\'' => Some((0x28, false)),
                 '@' => Some((0x03, true)),
                 '!' => Some((0x02, true)),
+                '(' => Some((0x0A, true)),
+                ')' => Some((0x0B, true)),
+                '=' => Some((0x0D, false)),
                 '?' => Some((0x35, true)),
                 _ => None,
             }

@@ -1,11 +1,7 @@
 ## What's new
 
-- A new Guide page: the games that have cheats, and where to get original and free games.
-- If there is no frame rate, the library and This PC now say why, with a button to fix it.
-- Frame rate: a trace that stops is started again, and the helper no longer ends the launcher's trace.
+- Cheats for many more games: Euro and American Truck Simulator, The Sims 1–3, SimCity 4, StarCraft, Warcraft III, Age of Empires II HD, Hearts of Iron IV, Crusader Kings III, Europa Universalis IV, Stellaris, Factorio, Don't Starve, Mount & Blade II, The Witcher 3 and Garry's Mod.
 
 ## تازه‌ها
 
-- صفحهٔ تازهٔ «راهنما»: بازی‌هایی که چیت دارند و اینکه بازی اورجینال و رایگان را از کجا بگیرید.
-- اگر FPS نمایش داده نشود، کتابخانه و بخش «این کامپیوتر» علت را می‌گویند و دکمهٔ رفعش را دارند.
-- نرخ فریم: ردیابی متوقف‌شده دوباره شروع می‌شود و برنامهٔ کمکی دیگر ردیابی لانچر را قطع نمی‌کند.
+- چیت برای بازی‌های خیلی بیشتر: Euro Truck و American Truck Simulator، The Sims 1 تا 3، SimCity 4، StarCraft، Warcraft III، Age of Empires II HD، Hearts of Iron IV، Crusader Kings III، Europa Universalis IV، Stellaris، Factorio، Don't Starve، Mount & Blade II، The Witcher 3 و Garry's Mod.
