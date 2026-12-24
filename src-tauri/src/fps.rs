@@ -6,6 +6,7 @@ use crate::windows::wide;
 use std::collections::{HashMap, VecDeque};
 use std::mem::{size_of, zeroed};
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -13,7 +14,12 @@ use tabesh_core::frames::{frame_stats, main_chain, present_call, Frames, PRESENT
 use windows_sys::core::GUID;
 use windows_sys::Win32::System::Diagnostics::Etw::*;
 
-const SESSION: &str = "Tabesh frame timing";
+pub const SESSION: &str = "Tabesh frame timing";
+/// The elevated helper's own, so that neither copy ends the other's trace.
+pub const HELPER_SESSION: &str = "Tabesh frame timing (helper)";
+/// Every present seen, from any process: tells a silent trace from one that
+/// merely does not hear the game.
+static EVENTS: AtomicU64 = AtomicU64::new(0);
 
 /// Direct3D 10, 11 and 12 presents.
 const DXGI: GUID = GUID::from_u128(0xca11c036_0102_4a2d_a6ad_f03cfed5d3c9);
@@ -116,6 +122,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
         (p, 184) if p == DXG_KERNEL.data1 => true,
         _ => return,
     };
+    EVENTS.fetch_add(1, Ordering::Relaxed);
     let mut processes = processes();
     let Some(process) = processes.get_mut(&header.ProcessId) else {
         return;
@@ -177,10 +184,14 @@ fn properties() -> Vec<u64> {
     buffer
 }
 
-/// Ends the session, also one left behind by a crash. Sessions outlive their
+pub fn events() -> u64 {
+    EVENTS.load(Ordering::Relaxed)
+}
+
+/// Ends a session, also one left behind by a crash. Sessions outlive their
 /// process, so this must run on exit.
-pub fn stop_session() {
-    let name = wide(SESSION);
+pub fn stop_session(session: &str) {
+    let name = wide(session);
     let mut buffer = properties();
     // SAFETY: a NUL-terminated name and a properties buffer of the stated size.
     unsafe {
@@ -195,15 +206,16 @@ pub fn stop_session() {
 
 /// A running trace; dropping it ends it.
 pub struct Tracer {
+    session: &'static str,
     consumer: PROCESSTRACE_HANDLE,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Tracer {
     /// Fails with the Windows error code, 5 meaning "not allowed".
-    pub fn start() -> Result<Self, u32> {
-        stop_session();
-        let mut name = wide(SESSION);
+    pub fn start(session_name: &'static str) -> Result<Self, u32> {
+        stop_session(session_name);
+        let mut name = wide(session_name);
         let mut buffer = properties();
         let mut session = CONTROLTRACE_HANDLE { Value: 0 };
         // SAFETY: valid out-pointer, name and properties buffer.
@@ -237,7 +249,7 @@ impl Tracer {
             OpenTraceW(&mut log)
         };
         if consumer.Value == u64::MAX {
-            stop_session();
+            stop_session(session_name);
             return Err(1);
         }
         let handle = consumer.Value;
@@ -248,15 +260,26 @@ impl Tracer {
             unsafe { ProcessTrace(&handle, 1, null_mut(), null_mut()) };
         });
         Ok(Self {
+            session: session_name,
             consumer,
             thread: Some(thread),
         })
     }
 }
 
+impl Tracer {
+    /// Whether the trace stopped on its own, or something else stopped it.
+    pub fn ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+}
+
 impl Drop for Tracer {
     fn drop(&mut self) {
-        stop_session();
+        // A trace that already ended must not take down a newer one.
+        if !self.ended() {
+            stop_session(self.session);
+        }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

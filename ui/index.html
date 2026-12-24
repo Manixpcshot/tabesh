@@ -16,6 +16,7 @@
       <nav>
         <button type="button" data-page="library"><span data-i18n="nav.library"></span></button>
         <button type="button" data-page="playtime"><span data-i18n="nav.playtime"></span></button>
+        <button type="button" data-page="guide"><span data-i18n="nav.guide"></span></button>
         <button type="button" data-page="pads"><span data-i18n="nav.pads"></span></button>
         <button type="button" data-page="control"><span data-i18n="nav.control"></span></button>
         <button type="button" data-page="cleaner"><span data-i18n="nav.cleaner"></span></button>
@@ -42,6 +43,7 @@
 
     <main id="library" class="page">
       <p class="loading" data-i18n="library.scanning"></p>
+      <div class="notices fps-banner" hidden></div>
       <div class="libbar" hidden>
         <input id="search" type="search" data-i18n-placeholder="library.search" data-i18n-label="library.search" />
         <button id="add-game" type="button" data-i18n="library.add"></button>
@@ -73,6 +75,8 @@
 
     <main id="control" class="page" hidden></main>
 
+    <main id="guide" class="page tools" hidden></main>
+
     <main id="pads" class="page tools" hidden></main>
 
     <main id="cleaner" class="page tools" hidden></main>
@@ -100,6 +104,7 @@
     <script src="tools.js"></script>
     <script src="pads.js"></script>
     <script src="stats.js"></script>
+    <script src="guide.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

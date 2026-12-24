@@ -131,7 +131,7 @@ pub fn run(launcher: u32, user: &str) {
         .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 
-    if let (Some(table), Ok(_tracer)) = (Table::map(false), Tracer::start()) {
+    if let (Some(table), Ok(_tracer)) = (Table::map(false), Tracer::start(fps::HELPER_SESSION)) {
         // SAFETY: a live process handle.
         while unsafe { WaitForSingleObject(parent, 500) } == WAIT_TIMEOUT {
             let pids: Vec<u32> = table

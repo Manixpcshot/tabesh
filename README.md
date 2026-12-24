@@ -107,6 +107,8 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   need no prompts of their own; games and web pages are still started without them.
   Decline, or turn it off in **Settings → General**, and it runs as before. Starting with
   Windows never prompts: **Restart as administrator** is there when you want it.
+- **Guide**: which games have cheats, and links to official and free game stores, including
+  Iranian sellers of keys and gift cards.
 - English and Persian interface, with its own title bar (<kbd>F11</kbd> for full screen).
 
 The overlay is a separate click-through window that works with **Borderless** and

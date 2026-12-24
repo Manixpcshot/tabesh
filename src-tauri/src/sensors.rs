@@ -41,6 +41,9 @@ pub struct Stats {
     pub session: Option<u64>,
     pub cpu_name: Option<String>,
     pub gpu_name: Option<String>,
+    /// Why there is no frame rate: `ok`, `idle` (no game), `blocked`,
+    /// `failed`, `silent` (the trace hears nothing) or `none` (not this game).
+    pub fps_status: &'static str,
     /// Whether Windows lets Tabesh read frame timings.
     pub fps_allowed: bool,
     pub rtss: bool,
@@ -93,18 +96,25 @@ pub fn spawn(shared: Arc<Shared>) {
         let (gpu_name, vram_total) = windows::graphics_adapter();
         let cpu_name = windows::cpu_name();
         // Learn up front whether tracing is allowed, to say so in settings.
-        let fps_allowed = !matches!(Tracer::start(), Err(ERROR_ACCESS_DENIED));
+        let fps_allowed = !matches!(Tracer::start(fps::SESSION), Err(ERROR_ACCESS_DENIED));
         let mut tracer: Option<Tracer> = None;
         let mut history = VecDeque::with_capacity(HISTORY);
         let mut exclusive = false;
+        // Seconds a game has run without a frame rate, and the events then.
+        let mut quiet = (0u32, 0u64);
 
         loop {
             let target = target(&shared);
             let pids = target.as_ref().map_or(&[][..], |t| &t.pids);
             fps::watch(pids);
             let helped = helper::sync(pids);
+            if tracer.as_ref().is_some_and(Tracer::ended) {
+                tracer = None;
+            }
             match &target {
-                Some(_) if fps_allowed && tracer.is_none() => tracer = Tracer::start().ok(),
+                Some(_) if fps_allowed && tracer.is_none() => {
+                    tracer = Tracer::start(fps::SESSION).ok()
+                }
                 None => tracer = None,
                 _ => {}
             }
@@ -147,7 +157,32 @@ pub fn spawn(shared: Arc<Shared>) {
                 metrics.frames.map(|f| f.fps),
             ]);
 
+            quiet = match (&target, metrics.frames) {
+                (Some(_), None) if quiet.0 > 0 => (quiet.0.saturating_add(1), quiet.1),
+                (Some(_), None) => (1, fps::events()),
+                _ => (0, 0),
+            };
+            let fps_status = if metrics.frames.is_some() {
+                "ok"
+            } else if target.is_none() {
+                "idle"
+            } else if !fps_allowed && !helped && !rtss::available() {
+                "blocked"
+            } else if quiet.0 < 8 {
+                // A game takes a moment to draw.
+                "ok"
+            } else if helped {
+                "none"
+            } else if tracer.is_none() {
+                "failed"
+            } else if fps::events() == quiet.1 {
+                "silent"
+            } else {
+                "none"
+            };
+
             let stats = Stats {
+                fps_status,
                 cpu: metrics.cpu,
                 gpu: metrics.gpu,
                 ram_used: metrics.ram_used,

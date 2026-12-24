@@ -1,13 +1,11 @@
 ## What's new
 
-- Cheats for many more games found in your library: Half-Life, Portal, Left 4 Dead, Skyrim, Oblivion, Fallout 3 / New Vegas / 4, Starfield, Quake, classic DOOM, the GTA III trilogy, Valheim, The Sims 4, Age of Empires II DE, and Minecraft: Java Edition.
-- Fixed: a fan speed can now actually be picked (the page redraw used to close the list), and each fan shows its current speed.
-- A properly styled library search box (Ctrl+F to search, Esc to clear).
-- The in-game menu shows the right picture for library games.
+- A new Guide page: the games that have cheats, and where to get original and free games.
+- If there is no frame rate, the library and This PC now say why, with a button to fix it.
+- Frame rate: a trace that stops is started again, and the helper no longer ends the launcher's trace.
 
 ## تازه‌ها
 
-- چیت برای بازی‌های خیلی بیشتری از کتابخانه: Half-Life، Portal، Left 4 Dead، Skyrim، Oblivion، Fallout 3 / New Vegas / 4، Starfield، Quake، DOOM کلاسیک، سه‌گانهٔ GTA III، Valheim، The Sims 4، Age of Empires II DE و Minecraft: Java Edition.
-- رفع باگ فن: حالا واقعاً می‌شود سرعت را انتخاب کرد (تازه‌شدن صفحه لیست را می‌بست) و سرعت فعلی هر فن هم دیده می‌شود.
-- کادر جستجوی کتابخانه استایل گرفت (Ctrl+F برای جستجو، Esc برای پاک‌کردن).
-- منوی داخل بازی برای بازی‌های کتابخانه تصویر درست را نشان می‌دهد.
+- صفحهٔ تازهٔ «راهنما»: بازی‌هایی که چیت دارند و اینکه بازی اورجینال و رایگان را از کجا بگیرید.
+- اگر FPS نمایش داده نشود، کتابخانه و بخش «این کامپیوتر» علت را می‌گویند و دکمهٔ رفعش را دارند.
+- نرخ فریم: ردیابی متوقف‌شده دوباره شروع می‌شود و برنامهٔ کمکی دیگر ردیابی لانچر را قطع نمی‌کند.

@@ -561,11 +561,36 @@ async function allowFps() {
   toast(t("fps.requested"));
 }
 
+function restartButton() {
+  return h("button", { type: "button", onclick: () => call("restart_elevated").catch(() => {}) }, t("general.restart"));
+}
+
+function fpsFix() {
+  const allow = h("button", { type: "button", onclick: allowFps }, t("fps.allow"));
+  return h("div", { className: "actions" }, allow, state.snapshot.elevated ? null : restartButton());
+}
+
+let shownBanner;
+
+/** Says at the top of the library why there will be no frame rate. */
+function renderFpsBanner() {
+  const { stats, preferences } = state.snapshot;
+  const banner = document.querySelector(".fps-banner");
+  const list = notices(stats, preferences).filter(([text]) => text.startsWith("fps."));
+  const key = [preferences.language, ...list.map(([text]) => text)].join();
+  if (key === shownBanner) return;
+  shownBanner = key;
+  banner.hidden = !list.length;
+  banner.replaceChildren(...list.map(([text, action]) => h("div", {}, h("p", {}, t(text)), action)));
+}
+
 /** Things that keep a part of the overlay from working, and what to do. */
 function notices(stats, preferences) {
   const list = [];
   if (!stats.fps_allowed && !stats.rtss) {
-    list.push(["fps.blocked", h("button", { type: "button", onclick: allowFps }, t("fps.allow"))]);
+    list.push(["fps.blocked", fpsFix()]);
+  } else if (["failed", "silent", "none"].includes(stats.fps_status)) {
+    list.push([`fps.${stats.fps_status}`, stats.fps_status === "none" || state.snapshot.elevated ? null : restartButton()]);
   }
   if (!stats.rtss && (stats.exclusive || preferences.renderer === "rtss")) {
     list.push([stats.exclusive ? "system.exclusive" : "system.noRtss", null]);
@@ -595,6 +620,7 @@ function updateTiles(container, stats) {
 let shownNotices;
 
 function renderSystem() {
+  renderFpsBanner();
   const { stats, preferences } = state.snapshot;
   const section = document.getElementById("system");
   section.hidden = !preferences.show_dashboard;
@@ -2145,6 +2171,7 @@ function showPage(page) {
   renderSettings();
   renderGame();
   renderPlaytime();
+  renderGuide();
   renderControl();
   loadRgb();
   renderTools();
