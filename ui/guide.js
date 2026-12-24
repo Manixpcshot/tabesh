@@ -36,7 +36,7 @@ function guideCheats() {
       "section",
       { className: "group" },
       h("h4", {}, t("guide.all")),
-      h("div", { className: "sheet" }, (guide.supported ?? []).map((name) => h("div", { className: "row", dir: "ltr" }, name))),
+      h("div", { className: "game-chips", dir: "ltr" }, (guide.supported ?? []).map((name) => h("span", {}, name))),
     ),
   ];
 }
