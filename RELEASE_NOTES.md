@@ -1,11 +1,11 @@
 ## What's new
 
-- Cheats for inZOI and 20 more games: Age of Empires DE, Age of Empires III, Age of Mythology, Warcraft II, Empire Earth, Duke Nukem 3D, Heretic, Hexen, Unreal Gold, Deus Ex, Morrowind, Neverwinter Nights EE, Knights of the Old Republic, Jedi Academy, DOOM 3, Quake 4, Opposing Force, Blue Shift, Oblivion Remastered and Max Payne.
-- Fixed: the close button could be pushed off the window. In narrower windows the other tabs now show only their icons.
-- Fixed: the Guide tab had no icon, and tidied its lists, the spacing on several pages and the fan speed readout in Persian.
+- Fixed: no FPS in games that draw through a web view, such as Boxel 3D, or through a separate Java program.
+- Cheats for 12 more games: Subnautica, Subnautica Below Zero, ARK: Survival Evolved, The Binding of Isaac: Rebirth, 7 Days to Die, F.E.A.R., Vampire: The Masquerade – Bloodlines, Unreal Tournament 2004, Quake III Arena, Crusader Kings II, Max Payne 2 and Jedi Outcast.
+- A new Guide page: your games as picture cards, a search over every game with cheats, and store cards.
 
 ## تازه‌ها
 
-- چیت برای inZOI و ۲۰ بازی دیگر: Age of Empires DE، Age of Empires III، Age of Mythology، Warcraft II، Empire Earth، Duke Nukem 3D، Heretic، Hexen، Unreal Gold، Deus Ex، Morrowind، Neverwinter Nights EE، Knights of the Old Republic، Jedi Academy، DOOM 3، Quake 4، Opposing Force، Blue Shift، Oblivion Remastered و Max Payne.
-- رفع شد: دکمهٔ بستن ممکن بود از پنجره بیرون بزند. در پنجرهٔ باریک‌تر، بقیهٔ تب‌ها فقط آیکونشان را نشان می‌دهند.
-- رفع شد: تب راهنما آیکون نداشت. فهرست‌هایش، فاصله‌ها در چند صفحه و نمایش سرعت فن در فارسی مرتب شدند.
+- رفع شد: FPS در بازی‌هایی که تصویرشان را یک web view (مثل Boxel 3D) یا برنامهٔ جدای Java می‌کشد نشان داده نمی‌شد.
+- چیت برای ۱۲ بازی دیگر: Subnautica، Subnautica Below Zero، ARK: Survival Evolved، The Binding of Isaac: Rebirth، 7 Days to Die، F.E.A.R.، Vampire: The Masquerade – Bloodlines، Unreal Tournament 2004، Quake III Arena، Crusader Kings II، Max Payne 2 و Jedi Outcast.
+- صفحهٔ راهنمای تازه: بازی‌هایتان به شکل کارت تصویری، جست‌وجو بین همهٔ بازی‌های چیت‌دار، و کارت فروشگاه‌ها.

@@ -61,7 +61,9 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     Europa Universalis IV, Stellaris, Mount & Blade II, inZOI, Age of Empires (DE and III),
     Age of Mythology, Warcraft II, Empire Earth, Duke Nukem 3D, Heretic, Hexen, Unreal Gold,
     Deus Ex, Morrowind, Neverwinter Nights EE, Knights of the Old Republic, Jedi Academy,
-    DOOM 3, Quake 4, Max Payne.
+    DOOM 3, Quake 4, Max Payne 1 and 2, Subnautica and Below Zero, ARK: Survival Evolved,
+    The Binding of Isaac: Rebirth, 7 Days to Die, F.E.A.R., Vampire: The Masquerade –
+    Bloodlines, Unreal Tournament 2004, Quake III Arena, Crusader Kings II, Jedi Outcast.
     Minecraft: Java Edition has chat commands. Single player only.
   Switching a game's cheats off removes everything Tabesh added.
 - **Controllers**: a live drawing of a DualSense, DualShock 4, Xbox or generic controller to

@@ -287,6 +287,116 @@ static MAX_PAYNE: Typed = Typed {
     ],
 };
 
+/// Enter, Subnautica's console.
+const ENTER: &[u16] = &[ENTER_KEY];
+/// Tab, ARK's console.
+const TAB: &[u16] = &[0x0F];
+/// F1, the console of 7 Days to Die.
+const F1: &[u16] = &[0x3B];
+
+static SUBNAUTICA: Typed = Typed {
+    how: "subnautica",
+    entry: entry(ENTER, true, &[]),
+    codes: &[
+        named("player", "god", "nodamage"),
+        named("player", "oxygen", "oxygen"),
+        named("player", "ghost", "invisible"),
+        named("money", "free_craft", "nocost"),
+        named("money", "instant_build", "fastbuild"),
+        named("world", "day", "day"),
+        named("world", "night", "night"),
+    ],
+};
+
+static ARK: Typed = Typed {
+    how: "ark",
+    entry: entry(TAB, true, &[]),
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "infinite_stats", "infinitestats"),
+        named("player", "fly", "fly"),
+        named("player", "walk", "walk"),
+    ],
+};
+
+static ISAAC: Typed = Typed {
+    how: "isaac",
+    entry: entry(CONSOLE, true, ESCAPE),
+    codes: &[
+        named("player", "god", "debug 3"),
+        named("combat", "damage", "debug 4"),
+        named("combat", "charges", "debug 8"),
+        named("combat", "kill_all", "debug 10"),
+    ],
+};
+
+static SEVEN_DAYS: Typed = Typed {
+    how: "sevendays",
+    entry: entry(F1, true, F1),
+    codes: &[
+        named("setup", "enable", "dm"),
+        named("player", "creative", "cm"),
+        named("player", "experience", "giveselfxp 1000"),
+    ],
+};
+
+static FEAR: Typed = Typed {
+    how: "fear",
+    entry: entry(T_KEY, true, &[]),
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "health", "health"),
+        named("player", "armor", "armor"),
+        named("combat", "all_weapons", "kfa"),
+    ],
+};
+
+static BLOODLINES: Typed = Typed {
+    how: "bloodlines",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("player", "experience", "giftxp 1000"),
+        named("money", "money", "money 1000"),
+    ],
+};
+
+static UT_2004: Typed = Typed {
+    how: "ut2004",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "fly", "fly"),
+        named("player", "walk", "walk"),
+        named("player", "noclip", "ghost"),
+        named("combat", "all_weapons", "loaded"),
+        named("combat", "ammo", "allammo"),
+    ],
+};
+
+static QUAKE_3: Typed = Typed {
+    how: "quake3",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+static CRUSADER_KINGS_2: Typed = Typed {
+    how: "paradox",
+    entry: STAYS,
+    codes: &[
+        named("money", "money", "cash 5000"),
+        named("money", "prestige", "prestige 5000"),
+        named("money", "piety", "piety 5000"),
+    ],
+};
+
 static QUAKE: Typed = Typed {
     how: "source",
     entry: STAYS,
@@ -796,8 +906,53 @@ pub static MINECRAFT_JAVA: Typed = Typed {
 /// leaves them.
 static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
     (
-        "Max Payne",
-        &["maxpayne"],
+        "Subnautica · Below Zero",
+        &["subnautica", "subnauticabelowzero"],
+        &SUBNAUTICA,
+    ),
+    (
+        "ARK: Survival Evolved",
+        &["arksurvivalevolved"],
+        &ARK,
+    ),
+    (
+        "The Binding of Isaac: Rebirth",
+        &["thebindingofisaacrebirth"],
+        &ISAAC,
+    ),
+    (
+        "7 Days to Die",
+        &["7daystodie"],
+        &SEVEN_DAYS,
+    ),
+    (
+        "F.E.A.R.",
+        &["fear", "fearultimateshooteredition", "fearplatinum"],
+        &FEAR,
+    ),
+    (
+        "Vampire: The Masquerade · Bloodlines",
+        &["vampirethemasqueradebloodlines"],
+        &BLOODLINES,
+    ),
+    (
+        "Unreal Tournament 2004",
+        &["unrealtournament2004", "unrealtournament2004editorschoiceedition"],
+        &UT_2004,
+    ),
+    (
+        "Quake III Arena",
+        &["quakeiiiarena", "quake3arena"],
+        &QUAKE_3,
+    ),
+    (
+        "Crusader Kings II",
+        &["crusaderkingsii"],
+        &CRUSADER_KINGS_2,
+    ),
+    (
+        "Max Payne · Max Payne 2",
+        &["maxpayne", "maxpayne2thefallofmaxpayne"],
         &MAX_PAYNE,
     ),
     (
@@ -1040,8 +1195,8 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &KOTOR,
     ),
     (
-        "STAR WARS Jedi Knight: Jedi Academy",
-        &["starwarsjediknightjediacademy"],
+        "STAR WARS Jedi Knight: Jedi Outcast · Jedi Academy",
+        &["starwarsjediknightiijedioutcast", "starwarsjediknightjediacademy"],
         &JEDI_ACADEMY,
     ),
     (

@@ -68,7 +68,7 @@ pub fn toggle(shared: &Shared) {
             .iter()
             .filter(|(_, state)| !state.pids.is_empty())
             .max_by_key(|(_, state)| state.pids.contains(&front))
-            .map(|(&id, state)| (id, state.pids.clone()))
+            .map(|(&id, state)| (id, state.drawing.clone()))
     };
     let Some((id, pids)) = found else {
         return;

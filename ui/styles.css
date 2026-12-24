@@ -2803,15 +2803,212 @@ nav button {
 .tools > .hint {
   margin-block: 12px 0;
 }
+/* ---------- Guide ---------- */
+.guide-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 22px 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(120% 160% at 0 0, color-mix(in srgb, var(--ui-accent) 38%, transparent), transparent 60%),
+    radial-gradient(90% 140% at 100% 100%, #c77dff33, transparent 60%),
+    color-mix(in srgb, var(--text) 3%, transparent);
+  animation: rise 0.35s ease both;
+}
+.guide-hero h2,
+.guide-hero p {
+  margin: 0;
+}
+.guide-hero p {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.guide-hero .numbers {
+  display: flex;
+  gap: 10px;
+}
+.guide-hero .numbers div {
+  min-width: 96px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  text-align: center;
+}
+.guide-hero .numbers b {
+  display: block;
+  font: 700 26px/1.2 "Rajdhani", "Vazirmatn", sans-serif;
+  direction: ltr;
+}
+.guide-hero .numbers span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.guide-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+}
+.guide-steps b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+  color: #07080d;
+}
+.guide-games {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+.guide-games button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 2px;
+  height: 140px;
+  padding: 12px 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(transparent 20%, #07080dee),
+    var(--art) center / cover,
+    linear-gradient(135deg, #252a4a, #10121c);
+  color: #eef0f8;
+  text-align: start;
+  animation: rise 0.35s ease both;
+  transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s;
+}
+.guide-games button[data-status="not_installed"] {
+  filter: saturate(0.35);
+}
+.guide-games button:hover,
+.guide-games button:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 28px -10px var(--accent);
+}
+.guide-games span {
+  color: #b7bdd4;
+  font-size: 12px;
+}
+.guide-games i {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: #f0b64a;
+  color: #1a1206;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+}
+.guide-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.guide-head h4 {
+  margin: 0;
+}
+.guide-head input {
+  width: min(280px, 100%);
+}
 .game-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 .game-chips span {
-  border: 1px solid var(--line);
+  border: 1px solid hsl(var(--hue) 70% 60% / 0.45);
   border-radius: 999px;
-  padding: 4px 12px;
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+  padding: 5px 12px;
+  background: hsl(var(--hue) 70% 55% / 0.13);
   font-size: 12.5px;
+}
+.game-chips span[hidden] {
+  display: none;
+}
+.guide-stores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.guide-stores button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: 4px 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  text-align: start;
+  animation: rise 0.35s ease both;
+  transition: transform 0.18s, border-color 0.18s;
+}
+.guide-stores button:hover,
+.guide-stores button:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--ui-accent);
+}
+.guide-stores b {
+  align-self: center;
+}
+.guide-stores span:not(.monogram),
+.guide-stores i {
+  grid-column: 1 / -1;
+}
+.guide-stores span:not(.monogram) {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.guide-stores i {
+  justify-self: end;
+  color: var(--ui-accent);
+  font-size: 12.5px;
+  font-style: normal;
+}
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: linear-gradient(140deg, hsl(var(--hue) 70% 58%), hsl(var(--hue) 65% 36%));
+  color: #fff;
+  font-weight: 700;
+  font-size: 18px;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
