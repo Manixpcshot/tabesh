@@ -612,6 +612,10 @@ try {
     $rgbLog = "$work\openrgb.log"
     $fake = Start-Process python -PassThru -NoNewWindow -ArgumentList "`"$PSScriptRoot\fake-openrgb.py`"", "`"$rgbLog`""
     try {
+        # The page asks as it opens, so the server must be listening by then.
+        Wait-Until 'the stand-in for OpenRGB listens' {
+            Get-NetTCPConnection -LocalPort 6742 -State Listen -ErrorAction SilentlyContinue
+        }
         Invoke-Button 'Control'
         Wait-Until 'the lights are listed' {
             Get-Elements | Where-Object { "$($_.Current.Name)".Trim() -eq 'Test Motherboard' }
