@@ -225,6 +225,16 @@ fn codes(typed: &Typed) -> Vec<CodeView> {
 }
 
 #[tauri::command]
+pub fn cheat_games() -> Vec<&'static str> {
+    tabesh_core::catalog()
+        .into_iter()
+        .filter(|game| !game.listed() && game.cheats().is_some())
+        .map(|game| game.title())
+        .chain(tabesh_core::cheats::codes::supported())
+        .collect()
+}
+
+#[tauri::command]
 pub fn cheats_view(id: String, shared: State<'_, Arc<Shared>>) -> Result<View, String> {
     let (game, kind) = cheatable(&id)?;
     let running = running(&shared, game);

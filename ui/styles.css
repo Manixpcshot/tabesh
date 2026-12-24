@@ -666,7 +666,7 @@ nav button[aria-pressed="true"] {
   height: 100%;
   background: var(--ui-accent);
 }
-.notices div {
+.notices > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2776,4 +2776,9 @@ nav button {
   #stats > .segmented button .glyph {
     display: none;
   }
+}
+
+.notices .actions {
+  display: flex;
+  gap: 8px;
 }

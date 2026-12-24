@@ -183,6 +183,8 @@ fn main() {
             commands::set_fill_screen,
             commands::setup_rtss,
             updater::open_rtss_page,
+            updater::open_store,
+            cheats::cheat_games,
             rgb::rgb_view,
             rgb::rgb_install,
             rgb::rgb_start,
@@ -226,7 +228,7 @@ fn main() {
                 }
                 tray::remove();
                 // Both outlive the process unless cleared.
-                fps::stop_session();
+                fps::stop_session(fps::SESSION);
                 rtss::release();
             }
         });

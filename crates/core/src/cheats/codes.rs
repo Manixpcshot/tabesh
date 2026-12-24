@@ -402,18 +402,29 @@ pub static MINECRAFT_JAVA: Typed = Typed {
 
 /// The games found in stores that have codes, by their titles as [`plain`]
 /// leaves them.
-static BY_TITLE: &[(&[&str], &Typed)] = &[
+static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
     (
+        "Half-Life · Half-Life 2 · Black Mesa",
         &["halflife", "halflife2", "halflife2episodeone", "halflife2episodetwo", "blackmesa"],
         &HALF_LIFE,
     ),
-    (&["portal", "portal2"], &PORTAL),
-    (&["left4dead", "left4dead2"], &LEFT_4_DEAD),
     (
+        "Portal · Portal 2",
+        &["portal", "portal2"],
+        &PORTAL,
+    ),
+    (
+        "Left 4 Dead · Left 4 Dead 2",
+        &["left4dead", "left4dead2"],
+        &LEFT_4_DEAD,
+    ),
+    (
+        "The Elder Scrolls V: Skyrim",
         &["theelderscrollsvskyrim", "theelderscrollsvskyrimspecialedition"],
         &SKYRIM,
     ),
     (
+        "Fallout 3 · New Vegas · Fallout 4 · Oblivion",
         &[
             "fallout3",
             "fallout3gameoftheyearedition",
@@ -425,28 +436,56 @@ static BY_TITLE: &[(&[&str], &Typed)] = &[
         ],
         &FALLOUT,
     ),
-    (&["starfield"], &STARFIELD),
-    (&["quake"], &QUAKE),
-    (&["quakeii", "quake2"], &QUAKE_2),
     (
+        "Starfield",
+        &["starfield"],
+        &STARFIELD,
+    ),
+    (
+        "Quake",
+        &["quake"],
+        &QUAKE,
+    ),
+    (
+        "Quake II",
+        &["quakeii", "quake2"],
+        &QUAKE_2,
+    ),
+    (
+        "DOOM (1993) · DOOM II",
         &["doom1993", "doomii", "theultimatedoom", "ultimatedoom", "doomdoomii", "doomiihellonearth"],
         &DOOM,
     ),
     (
+        "Grand Theft Auto III",
         &["grandtheftautoiii", "grandtheftauto3", "grandtheftautoiiithedefinitiveedition"],
         &GTA_3,
     ),
     (
+        "Grand Theft Auto: Vice City",
         &["grandtheftautovicecity", "grandtheftautovicecitythedefinitiveedition"],
         &VICE_CITY,
     ),
     (
+        "Grand Theft Auto: San Andreas",
         &["grandtheftautosanandreas", "grandtheftautosanandreasthedefinitiveedition"],
         &SAN_ANDREAS,
     ),
-    (&["valheim"], &VALHEIM),
-    (&["thesims4"], &SIMS_4),
-    (&["ageofempiresiidefinitiveedition"], &AGE_OF_EMPIRES_2),
+    (
+        "Valheim",
+        &["valheim"],
+        &VALHEIM,
+    ),
+    (
+        "The Sims 4",
+        &["thesims4"],
+        &SIMS_4,
+    ),
+    (
+        "Age of Empires II: Definitive Edition",
+        &["ageofempiresiidefinitiveedition"],
+        &AGE_OF_EMPIRES_2,
+    ),
 ];
 
 /// Letters and digits only, in lower case: stores differ in the rest.
@@ -463,8 +502,13 @@ pub fn for_title(title: &str) -> Option<&'static Typed> {
     let title = plain(title);
     BY_TITLE
         .iter()
-        .find(|(names, _)| names.contains(&title.as_str()))
-        .map(|&(_, typed)| typed)
+        .find(|(_, names, _)| names.contains(&title.as_str()))
+        .map(|&(_, _, typed)| typed)
+}
+
+/// The names of those games, to show what has codes.
+pub fn supported() -> impl Iterator<Item = &'static str> {
+    BY_TITLE.iter().map(|&(shown, _, _)| shown)
 }
 
 /// The keys that type `text` on a US keyboard: scan code, and whether Shift is
@@ -504,7 +548,7 @@ mod tests {
 
     #[test]
     fn every_code_can_be_typed_and_has_its_own_id() {
-        let found = BY_TITLE.iter().map(|&(_, typed)| typed);
+        let found = BY_TITLE.iter().map(|&(_, _, typed)| typed);
         for typed in found.chain([&GTA_V, &RDR2, &MINECRAFT_JAVA]) {
             for code in typed.codes {
                 assert!(keystrokes(code.text).is_some(), "{}", code.text);

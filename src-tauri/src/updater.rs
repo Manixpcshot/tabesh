@@ -292,6 +292,31 @@ pub fn clean_up() {
     });
 }
 
+/// The shops of the Guide page. Only these can be opened from it.
+const STORES: &[(&str, &str)] = &[
+    ("steam", "https://store.steampowered.com/"),
+    ("epic", "https://store.epicgames.com/"),
+    ("gog", "https://www.gog.com/"),
+    ("humble", "https://www.humblebundle.com/store"),
+    ("fanatical", "https://www.fanatical.com/"),
+    ("gmg", "https://www.greenmangaming.com/"),
+    ("epic-free", "https://store.epicgames.com/free-games"),
+    ("steam-free", "https://store.steampowered.com/genre/Free%20to%20Play/"),
+    ("itch", "https://itch.io/games/free"),
+    ("cdkey", "https://cdkey.ir/"),
+    ("matrixgame", "https://matrixgame.ir/"),
+    ("softcard", "https://softcard.ir/"),
+];
+
+#[tauri::command]
+pub fn open_store(id: String) -> Result<(), String> {
+    let (_, page) = STORES
+        .iter()
+        .find(|(store, _)| *store == id)
+        .ok_or("unknown_game")?;
+    windows::launch(&LaunchPlan::Uri((*page).into())).map_err(|code| format!("launch_failed:{code}"))
+}
+
 /// For when installing RivaTuner automatically fails.
 #[tauri::command]
 pub fn open_rtss_page() -> Result<(), String> {
