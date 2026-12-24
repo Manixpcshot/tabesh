@@ -611,7 +611,7 @@ nav button[aria-pressed="true"] {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: 14px;
 }
 .tile {
@@ -2759,11 +2759,6 @@ button.stat-tile:hover {
 nav button {
   white-space: nowrap;
 }
-@media (max-width: 1000px) {
-  nav button .glyph {
-    display: none;
-  }
-}
 /* The default window is 1180 px wide; without this the title bar is crowded. */
 @media (max-width: 1280px) {
   .titlebar {
@@ -2781,4 +2776,42 @@ nav button {
 .notices .actions {
   display: flex;
   gap: 8px;
+}
+
+/* The title bar must never push the window buttons off a narrow window: the
+   pages other than the open one keep only their icon, named by a tooltip. */
+.window-controls {
+  flex: none;
+}
+@media (max-width: 1320px) {
+  .titlebar {
+    gap: 10px;
+  }
+  nav button:not([aria-pressed="true"]) span {
+    display: none;
+  }
+}
+.fps-banner {
+  margin-bottom: 14px;
+}
+.tools > .group {
+  margin-top: 18px;
+}
+.tools > .segmented {
+  align-self: flex-start;
+}
+.tools > .hint {
+  margin-block: 12px 0;
+}
+.game-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.game-chips span {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  font-size: 12.5px;
 }

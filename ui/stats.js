@@ -537,7 +537,9 @@ function fanControls() {
     const of = (kind) => sensors.find((s) => s.kind === kind && s.name === control.name);
     const duty = of("Control");
     const speed = of("Fan");
-    return [duty && `${Math.round(duty.value)}%`, speed && `${Math.round(speed.value)} RPM`].filter(Boolean).join(" · ");
+    const text = [duty && `${Math.round(duty.value)}%`, speed && `${Math.round(speed.value)} RPM`].filter(Boolean).join(" · ");
+    // Isolated left to right, or Persian shows "RPM 900 · 40%".
+    return text && `\u2066${text}\u2069`;
   };
   // Buttons, not a list: the page is redrawn every two seconds, which would
   // shut an open list before anything could be picked.

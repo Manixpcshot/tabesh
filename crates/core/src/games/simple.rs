@@ -2,7 +2,7 @@
 //! (some on the Epic Games Store too) and started by one executable.
 
 use super::Game;
-use crate::cheats::CheatKind;
+use crate::cheats::{codes, CheatKind};
 use crate::{stores, Detection, LaunchPlan, ProcessInfo, System};
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ pub const INZOI: Simple = Simple {
     path: "BlueClient/Binaries/Win64/inZOI-Win64-Shipping.exe",
     manual: &["inZOI.exe", "inZOI-Win64-Shipping.exe"],
     anti_cheat: false,
-    cheats: None,
+    cheats: Some(CheatKind::Typed(&codes::INZOI)),
 };
 
 pub const CS2: Simple = Simple {

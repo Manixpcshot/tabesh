@@ -59,6 +59,12 @@ const SIMS: &[u16] = &[0x1D, 0x2A, 0x2E];
 
 /// A console that stays open until its key is pressed again.
 const STAYS: Entry = entry(CONSOLE, true, CONSOLE);
+/// T, the console of Deus Ex.
+const T_KEY: &[u16] = &[0x14];
+/// Shift and the key below Escape, Jedi Academy's console.
+const SHIFT_CONSOLE: &[u16] = &[0x2A, 0x29];
+/// Ctrl, Alt and the key below Escape, DOOM 3's console.
+const CTRL_ALT_CONSOLE: &[u16] = &[0x1D, 0x38, 0x29];
 /// Ctrl and X, SimCity 4's cheat box.
 const CTRL_X: &[u16] = &[0x1D, 0x2D];
 /// Alt and the key below Escape, Bannerlord's console.
@@ -264,6 +270,20 @@ static STARFIELD: Typed = Typed {
         named("money", "money", "player.additem f 10000"),
         named("combat", "freeze_ai", "tai"),
         named("combat", "kill_all", "killall"),
+    ],
+};
+
+/// F12, Max Payne's console.
+const F12: &[u16] = &[0x58];
+
+static MAX_PAYNE: Typed = Typed {
+    how: "maxpayne",
+    entry: entry(F12, true, F12),
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "health", "gethealth"),
+        named("combat", "all_weapons", "getallweapons"),
+        named("combat", "ammo", "getinfiniteammo"),
     ],
 };
 
@@ -577,6 +597,187 @@ static GARRYS_MOD: Typed = Typed {
     ],
 };
 
+static AGE_OF_EMPIRES_1: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "food", "pepperoni pizza"),
+        named("money", "wood", "woodstock"),
+        named("money", "gold", "coinage"),
+        named("money", "stone", "quarry"),
+        named("world", "all_map", "reveal map"),
+        named("world", "no_fog", "no fog"),
+        named("world", "instant_build", "steroids"),
+    ],
+};
+
+static AGE_OF_EMPIRES_3: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "food", "medium rare please"),
+        named("money", "gold", "give me liberty or give me coin"),
+        named("world", "all_map", "x marks the spot"),
+        named("world", "instant_build", "speed always wins"),
+    ],
+};
+
+static AGE_OF_MYTHOLOGY: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "food", "junk food night"),
+        named("money", "wood", "trojan horse for sale"),
+        named("money", "gold", "atm of erebus"),
+        named("money", "favor", "mount olympus"),
+        named("world", "all_map", "lay of the land"),
+    ],
+};
+
+static WARCRAFT_2: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "money", "glittering prizes"),
+        named("player", "god", "it is a good day to die"),
+        named("world", "all_map", "on screen"),
+    ],
+};
+
+static EMPIRE_EARTH: Typed = Typed {
+    how: "aoe",
+    entry: entry(&[ENTER_KEY], true, &[]),
+    codes: &[
+        named("money", "resources", "all your base are belong to us"),
+        named("money", "gold", "atm"),
+        named("world", "all_map", "asus drivers"),
+    ],
+};
+
+static DUKE_3D: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "god", "dncornholio"),
+        named("combat", "all_items", "dnstuff"),
+        named("player", "noclip", "dnclip"),
+    ],
+};
+
+static HERETIC: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "god", "quicken"),
+        named("combat", "all_weapons", "rambo"),
+        named("player", "noclip", "kitty"),
+        named("player", "health", "ponce"),
+    ],
+};
+
+static HEXEN: Typed = Typed {
+    how: "classic",
+    entry: PLAIN,
+    codes: &[
+        named("player", "god", "satan"),
+        named("combat", "all_weapons", "nra"),
+        named("player", "noclip", "casper"),
+        named("player", "health", "clubmed"),
+    ],
+};
+
+static UNREAL: Typed = Typed {
+    how: "source",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("combat", "ammo", "allammo"),
+        named("player", "fly", "fly"),
+        named("player", "noclip", "ghost"),
+        named("player", "walk", "walk"),
+    ],
+};
+
+static DEUS_EX: Typed = Typed {
+    how: "deusex",
+    entry: entry(T_KEY, true, &[]),
+    codes: &[
+        named("setup", "enable", "set DeusEx.JCDentonMale bCheatsEnabled True"),
+        named("player", "god", "god"),
+        named("combat", "ammo", "allammo"),
+        named("combat", "all_weapons", "allweapons"),
+    ],
+};
+
+static MORROWIND: Typed = Typed {
+    how: "bethesda",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "tgm"),
+        named("player", "noclip", "tcl"),
+        named("combat", "freeze_ai", "tai"),
+        named("world", "all_map", "fillmap"),
+    ],
+};
+
+static NEVERWINTER: Typed = Typed {
+    how: "neverwinter",
+    entry: STAYS,
+    codes: &[
+        named("setup", "enable", "DebugMode 1"),
+        named("player", "god", "dm_god"),
+        named("money", "money", "dm_givegold 10000"),
+        named("player", "level_up", "dm_givelevel 1"),
+    ],
+};
+
+static KOTOR: Typed = Typed {
+    how: "kotor",
+    entry: STAYS,
+    codes: &[
+        named("player", "health", "heal"),
+        named("money", "money", "givecredits 1000"),
+        named("player", "experience", "addexp 1000"),
+    ],
+};
+
+static JEDI_ACADEMY: Typed = Typed {
+    how: "jedi",
+    entry: entry(SHIFT_CONSOLE, true, SHIFT_CONSOLE),
+    codes: &[
+        named("setup", "enable", "helpusobi 1"),
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+static DOOM_3: Typed = Typed {
+    how: "idtech",
+    entry: entry(CTRL_ALT_CONSOLE, true, CTRL_ALT_CONSOLE),
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+pub static INZOI: Typed = Typed {
+    how: "inzoi",
+    entry: Entry {
+        open: SIMS,
+        enter: true,
+        close: &[],
+        lowercase: false,
+    },
+    codes: &[
+        named("money", "money", "addMoney 500000"),
+        named("money", "meow_coins", "addMeowCoin 1000"),
+        named("money", "resort_coins", "addResortCoin 500"),
+        named("money", "no_bills", "stopUtilitybills true"),
+    ],
+};
+
 pub static MINECRAFT_JAVA: Typed = Typed {
     how: "minecraft",
     entry: entry(SLASH, true, &[]),
@@ -595,8 +796,13 @@ pub static MINECRAFT_JAVA: Typed = Typed {
 /// leaves them.
 static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
     (
+        "Max Payne",
+        &["maxpayne"],
+        &MAX_PAYNE,
+    ),
+    (
         "Half-Life · Half-Life 2 · Black Mesa",
-        &["halflife", "halflife2", "halflife2episodeone", "halflife2episodetwo", "blackmesa"],
+        &["halflife", "halflife2", "halflife2episodeone", "halflife2episodetwo", "blackmesa", "halflifeopposingforce", "halflifeblueshift"],
         &HALF_LIFE,
     ),
     (
@@ -624,6 +830,7 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
             "theelderscrollsivoblivion",
             "theelderscrollsivobliviongameoftheyearedition",
             "theelderscrollsivobliviongameoftheyeareditiondeluxe",
+            "theelderscrollsivoblivionremastered",
         ],
         &FALLOUT,
     ),
@@ -767,6 +974,81 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &["garrysmod"],
         &GARRYS_MOD,
     ),
+    (
+        "Age of Empires: Definitive Edition",
+        &["ageofempiresdefinitiveedition"],
+        &AGE_OF_EMPIRES_1,
+    ),
+    (
+        "Age of Empires III",
+        &["ageofempiresiii", "ageofempiresiiidefinitiveedition", "ageofempiresiiicompletecollection"],
+        &AGE_OF_EMPIRES_3,
+    ),
+    (
+        "Age of Mythology",
+        &["ageofmythology", "ageofmythologyextendededition"],
+        &AGE_OF_MYTHOLOGY,
+    ),
+    (
+        "Warcraft II",
+        &["warcraftii", "warcraftiiremastered", "warcraftiibattlenetedition"],
+        &WARCRAFT_2,
+    ),
+    (
+        "Empire Earth",
+        &["empireearth", "empireearthgoldedition"],
+        &EMPIRE_EARTH,
+    ),
+    (
+        "Duke Nukem 3D",
+        &["dukenukem3d", "dukenukem3datomicedition", "dukenukem3d20thanniversaryworldtour"],
+        &DUKE_3D,
+    ),
+    (
+        "Heretic",
+        &["heretic", "hereticshadowoftheserpentriders"],
+        &HERETIC,
+    ),
+    (
+        "Hexen",
+        &["hexen", "hexenbeyondheretic"],
+        &HEXEN,
+    ),
+    (
+        "Unreal Gold",
+        &["unreal", "unrealgold"],
+        &UNREAL,
+    ),
+    (
+        "Deus Ex",
+        &["deusex", "deusexgameoftheyearedition"],
+        &DEUS_EX,
+    ),
+    (
+        "The Elder Scrolls III: Morrowind",
+        &["theelderscrollsiiimorrowind", "theelderscrollsiiimorrowindgameoftheyearedition"],
+        &MORROWIND,
+    ),
+    (
+        "Neverwinter Nights: Enhanced Edition",
+        &["neverwinternightsenhancededition"],
+        &NEVERWINTER,
+    ),
+    (
+        "STAR WARS: Knights of the Old Republic",
+        &["starwarsknightsoftheoldrepublic"],
+        &KOTOR,
+    ),
+    (
+        "STAR WARS Jedi Knight: Jedi Academy",
+        &["starwarsjediknightjediacademy"],
+        &JEDI_ACADEMY,
+    ),
+    (
+        "DOOM 3 · Quake 4",
+        &["doom3", "quake4"],
+        &DOOM_3,
+    ),
 ];
 
 /// Letters and digits only, in lower case: stores differ in the rest.
@@ -833,7 +1115,7 @@ mod tests {
     #[test]
     fn every_code_can_be_typed_and_has_its_own_id() {
         let found = BY_TITLE.iter().map(|&(_, _, typed)| typed);
-        for typed in found.chain([&GTA_V, &RDR2, &MINECRAFT_JAVA]) {
+        for typed in found.chain([&GTA_V, &RDR2, &MINECRAFT_JAVA, &INZOI]) {
             for code in typed.codes {
                 assert!(keystrokes(code.text).is_some(), "{}", code.text);
                 assert_eq!(typed.code(code.id), Some(code), "{}", code.id);
