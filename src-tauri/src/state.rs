@@ -20,6 +20,8 @@ use tabesh_core::{Detection, Game};
 pub struct GameState {
     pub detection: Detection,
     pub pids: Vec<u32>,
+    /// Those and the ones drawing for them, whose frames are counted.
+    pub drawing: Vec<u32>,
     /// When the game was first seen running.
     pub since: Option<Instant>,
 }

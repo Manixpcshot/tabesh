@@ -80,7 +80,7 @@ fn target(shared: &Shared) -> Option<Target> {
             };
             wanted.then(|| Target {
                 id: game.id(),
-                pids: state.pids.clone(),
+                pids: state.drawing.clone(),
                 session: state.since.map_or(0, |since| since.elapsed().as_secs()),
                 foreground,
             })

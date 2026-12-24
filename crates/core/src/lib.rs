@@ -127,6 +127,29 @@ pub fn running_pids(game: &dyn Game, processes: &[ProcessInfo]) -> Vec<u32> {
         .collect()
 }
 
+/// Programs that draw a game from outside its own folder: the web view that
+/// games built with web tools show their picture in, and Java.
+const DRAWERS: [&str; 3] = ["msedgewebview2.exe", "java.exe", "javaw.exe"];
+
+/// The processes whose frames are the game's: `pids`, and the drawers they
+/// started, directly or through one another.
+pub fn with_drawers(pids: &[u32], processes: &[ProcessInfo]) -> Vec<u32> {
+    let mut all = pids.to_vec();
+    let mut next = 0;
+    while let Some(&parent) = all.get(next) {
+        next += 1;
+        for process in processes {
+            if process.parent == Some(parent)
+                && DRAWERS.iter().any(|d| process.name.eq_ignore_ascii_case(d))
+                && !all.contains(&process.pid)
+            {
+                all.push(process.pid);
+            }
+        }
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     // Only the built-in games: other tests add to the listed ones meanwhile.
@@ -140,6 +163,23 @@ mod tests {
         assert_eq!(GameStatus::resolve(true, false), GameStatus::Ready);
         assert_eq!(GameStatus::resolve(true, true), GameStatus::Running);
         assert_eq!(GameStatus::resolve(false, true), GameStatus::Running);
+    }
+
+    #[test]
+    fn a_web_view_draws_for_the_game_that_started_it() {
+        let process = |pid, parent, name: &str| ProcessInfo {
+            pid,
+            parent: Some(parent),
+            name: name.into(),
+            ..ProcessInfo::default()
+        };
+        let processes = [
+            process(3, 2, "msedgewebview2.exe"),
+            process(2, 1, "MsEdgeWebView2.exe"),
+            process(4, 1, "chrome.exe"),
+            process(5, 9, "msedgewebview2.exe"),
+        ];
+        assert_eq!(with_drawers(&[1], &processes), [1, 2, 3]);
     }
 
     #[test]

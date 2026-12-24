@@ -21,6 +21,8 @@ pub trait System {
 #[derive(Debug, Clone, Default)]
 pub struct ProcessInfo {
     pub pid: u32,
+    /// The process that started this one.
+    pub parent: Option<u32>,
     /// Executable file name, e.g. `GTA5.exe`.
     pub name: String,
     /// Where that file is, where Windows tells.

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-use tabesh_core::{catalog, running_pids, ProcessInfo};
+use tabesh_core::{catalog, running_pids, with_drawers, ProcessInfo};
 use tauri::AppHandle;
 
 const PROCESS_INTERVAL: Duration = Duration::from_millis(1500);
@@ -48,6 +48,7 @@ pub fn spawn(app: AppHandle, shared: Arc<Shared>) {
                 let state = games.entry(game.id()).or_default();
                 started |= state.pids.is_empty() && !pids.is_empty();
                 state.since = (!pids.is_empty()).then(|| state.since.unwrap_or_else(Instant::now));
+                state.drawing = with_drawers(&pids, &processes);
                 state.pids = pids;
                 if let Some(detection) = detection {
                     state.detection = detection;
@@ -77,6 +78,7 @@ fn list_processes(system: &mut sysinfo::System) -> Vec<ProcessInfo> {
         .values()
         .map(|p| ProcessInfo {
             pid: p.pid().as_u32(),
+            parent: p.parent().map(|parent| parent.as_u32()),
             name: p.name().to_string_lossy().into_owned(),
             path: p.exe().map(Into::into),
             args: p

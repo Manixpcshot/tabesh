@@ -21,7 +21,8 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
 };
 
-const PROCESSES: usize = 8;
+/// A web view alone runs half a dozen.
+const PROCESSES: usize = 32;
 const WORDS: usize = 1 + PROCESSES * 4;
 const BYTES: usize = WORDS * 4;
 
