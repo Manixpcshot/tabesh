@@ -153,7 +153,7 @@ pub fn spawn(shared: Arc<Shared>) {
                 metrics.cpu,
                 metrics.gpu,
                 (metrics.ram_total > 0)
-                    .then(|| metrics.ram_used as f32 / metrics.ram_total as f32),
+                    .then_some(metrics.ram_used as f32 / metrics.ram_total as f32),
                 metrics.frames.map(|f| f.fps),
             ]);
 
