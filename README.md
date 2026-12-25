@@ -63,7 +63,11 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
     Deus Ex, Morrowind, Neverwinter Nights EE, Knights of the Old Republic, Jedi Academy,
     DOOM 3, Quake 4, Max Payne 1 and 2, Subnautica and Below Zero, ARK: Survival Evolved,
     The Binding of Isaac: Rebirth, 7 Days to Die, F.E.A.R., Vampire: The Masquerade –
-    Bloodlines, Unreal Tournament 2004, Quake III Arena, Crusader Kings II, Jedi Outcast.
+    Bloodlines, Unreal Tournament 2004, Quake III Arena, Crusader Kings II, Jedi Outcast,
+    Unreal Tournament (1999), Age of Empires IV, Call of Duty, Crysis,
+    Baldur's Gate / Icewind Dale / Planescape: Torment (Enhanced Editions),
+    Return to Castle Wolfenstein, Medal of Honor: Allied Assault,
+    Knights of the Old Republic II and Neverwinter Nights 2.
     Minecraft: Java Edition has chat commands. Single player only.
   Switching a game's cheats off removes everything Tabesh added.
 - **Controllers**: a live drawing of a DualSense, DualShock 4, Xbox or generic controller to
@@ -90,7 +94,10 @@ yet, so SmartScreen may ask you to confirm with **More info → Run anyway**.
   Windows asks for permission once per session.
 - **Themes**: each colour theme has its own app icon, shown in the window, the taskbar and the
   logo. The program file and its shortcuts keep the Tabesh sun.
-- **Library**: pin favourite games, search, and sort by name, most played or recently played.
+- **Library**: a Steam-style home — a wide "Continue playing" banner, shelves for
+  games that are playing, pinned and recently played, filter chips (favourites,
+  ready, running, with cheats, not installed), search, and sort by name, most
+  played or recently played.
   Games installed by Steam, Epic, GOG, Ubisoft, EA and Xbox are listed by themselves; any other
   program can be added by hand. Closing the window leaves Tabesh in the notification area.
 - **More**: a temperature warning, benchmark recording (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>),

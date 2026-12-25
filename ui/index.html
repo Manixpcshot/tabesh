@@ -46,6 +46,7 @@
       <div class="notices fps-banner" hidden></div>
       <div class="libbar" hidden>
         <input id="search" type="search" data-i18n-placeholder="library.search" data-i18n-label="library.search" />
+        <div id="libfilters" class="segmented libfilters" role="group"></div>
         <button id="add-game" type="button" data-i18n="library.add"></button>
         <label for="sort" data-i18n="library.sort"></label>
         <select id="sort">
@@ -55,8 +56,21 @@
           <option value="recent" data-i18n="sort.recent"></option>
         </select>
       </div>
+      <section id="featured" hidden></section>
       <p class="hint no-match" data-i18n="library.noMatch" hidden></p>
       <div class="groups">
+        <section data-group="running" hidden>
+          <h2><span data-i18n="library.runningNow"></span> <small></small></h2>
+          <div class="grid"></div>
+        </section>
+        <section data-group="pinned" hidden>
+          <h2><span data-i18n="library.pinned"></span> <small></small></h2>
+          <div class="grid"></div>
+        </section>
+        <section data-group="recent" hidden>
+          <h2><span data-i18n="library.recent"></span> <small></small></h2>
+          <div class="grid shelf"></div>
+        </section>
         <section data-group="installed" hidden>
           <h2><span data-i18n="library.installed"></span> <small></small></h2>
           <div class="grid"></div>

@@ -24,6 +24,11 @@
   --wallpaper: none;
   --wallpaper-dim: 0%;
   --backdrop: none;
+  /* One soft ease-out for every hover, page and menu, so motion feels alike. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 0.18s;
+  --dur: 0.32s;
+  --dur-slow: 0.6s;
 }
 :root.light {
   color-scheme: light;
@@ -114,6 +119,17 @@ input[type="search"] {
   color: inherit;
   font: inherit;
   padding: 5px 14px;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    filter var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+/* A small press, like a key going down. The card's full-cover button is spared. */
+button:active:not(:disabled):not(.open) {
+  transform: scale(0.97);
 }
 input[type="text"],
 input[type="search"] {
@@ -185,6 +201,13 @@ nav button {
   border-bottom: 2px solid transparent;
   background: none;
   color: var(--muted);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+nav button:hover {
+  color: var(--text);
 }
 nav button[aria-pressed="true"] {
   border-bottom-color: var(--ui-accent);
@@ -240,6 +263,7 @@ nav button[aria-pressed="true"] {
 }
 #library {
   overflow-y: auto;
+  scroll-behavior: smooth;
   padding: 18px max(28px, (100% - 1500px) / 2) 32px;
 }
 .groups {
@@ -253,8 +277,8 @@ nav button[aria-pressed="true"] {
 }
 .groups section {
   min-width: 0;
-  flex: var(--n) 1 calc(var(--n) * var(--card) + (var(--n) - 1) * 20px);
-  max-width: calc(var(--n) * 560px + (var(--n) - 1) * 20px);
+  /* Each shelf is its own full-width row, as on Steam's home. */
+  flex: 1 1 100%;
 }
 #library section {
   margin-bottom: 28px;
@@ -284,6 +308,26 @@ nav button[aria-pressed="true"] {
   grid-template-columns: repeat(auto-fit, minmax(min(var(--card), 100%), 1fr));
   gap: 20px;
 }
+/* The recently-played shelf scrolls sideways, cards snapped into place. */
+.grid.shelf {
+  display: flex;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  scroll-snap-type: x proximity;
+}
+.grid.shelf .card {
+  flex: 0 0 290px;
+  scroll-snap-align: start;
+}
+.compact .grid.shelf .card {
+  flex-basis: 230px;
+}
+.grid.shelf .art {
+  height: 190px;
+}
+.compact .grid.shelf .art {
+  height: 140px;
+}
 .card {
   position: relative;
   overflow: hidden;
@@ -291,15 +335,26 @@ nav button[aria-pressed="true"] {
   border-radius: var(--radius);
   background: var(--panel);
   transition:
-    border-color 0.2s,
-    box-shadow 0.2s,
-    transform 0.2s;
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    transform var(--dur) var(--ease-out);
 }
 .card:hover,
 .card:focus-within {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
   border-color: var(--accent);
-  box-shadow: 0 18px 50px -22px var(--accent);
+  box-shadow: 0 22px 54px -22px var(--accent);
+}
+/* First appearance only; app.js removes the class when it has played. */
+.card.enter {
+  animation: cardIn 0.55s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
 }
 .chips {
   position: absolute;
@@ -355,14 +410,14 @@ nav button[aria-pressed="true"] {
   background:
     var(--art) center / cover,
     linear-gradient(135deg, #252a4a, #10121c);
-  transition: scale 0.4s;
+  transition: scale var(--dur-slow) var(--ease-out);
 }
 .art::after {
   background: linear-gradient(transparent 45%, #07080de0);
 }
 .card:hover .art::before,
 .card:focus-within .art::before {
-  scale: 1.07;
+  scale: 1.08;
 }
 .card[data-status="not_installed"] .art {
   filter: grayscale(0.85) brightness(0.65);
@@ -451,6 +506,7 @@ nav button[aria-pressed="true"] {
 
 #game {
   overflow-y: auto;
+  scroll-behavior: smooth;
   padding: 18px max(28px, (100% - 1200px) / 2) 32px;
 }
 .hero {
@@ -890,9 +946,18 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
+}
+.libfilters {
+  border-radius: 999px;
+}
+.libfilters button {
+  border-radius: 999px;
+  padding: 4px 13px;
+  white-space: nowrap;
 }
 .sheet.bench {
   display: grid;
@@ -933,6 +998,86 @@ kbd {
 .libbar #search:focus {
   border-color: color-mix(in srgb, var(--text) 40%, transparent);
   background-color: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* ---------- continue playing ---------- */
+
+#featured {
+  margin-bottom: 26px;
+  animation: arrive 0.45s var(--ease-out);
+}
+.featured {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  min-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  direction: ltr;
+  cursor: pointer;
+  transition:
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.compact .featured {
+  min-height: 220px;
+}
+.featured:hover {
+  border-color: var(--accent);
+  box-shadow: 0 24px 60px -24px var(--accent);
+}
+.f-art {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  background:
+    var(--art) center / cover,
+    linear-gradient(135deg, #252a4a, #10121c);
+  transition: scale 0.9s var(--ease-out);
+}
+.featured:hover .f-art {
+  scale: 1.05;
+}
+.featured::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(95deg, #07080dd9 0%, #07080d66 45%, transparent 75%);
+}
+.f-body {
+  padding: 24px 28px;
+  color: #eef0f8;
+}
+.f-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.f-body h3 {
+  margin: 2px 0 4px;
+  font: 700 42px/1.05 "Rajdhani", sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 20px #000d;
+}
+.f-meta {
+  color: #cfd3e4;
+  font-size: 13px;
+  text-shadow: 0 1px 8px #000;
+}
+.f-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.f-actions .primary {
+  padding-inline: 26px;
+  font-weight: 800;
 }
 .row.fan {
   flex-wrap: wrap;
@@ -1216,11 +1361,15 @@ output {
   border-radius: 12px;
   background: var(--raised);
   opacity: 0;
+  translate: 0 8px;
   pointer-events: none;
-  transition: opacity 0.2s;
+  transition:
+    opacity var(--dur) var(--ease-out),
+    translate var(--dur) var(--ease-out);
 }
 #toast.visible {
   opacity: 1;
+  translate: 0 0;
 }
 
 .themes {
@@ -1260,12 +1409,13 @@ output {
   border-bottom: 5px solid var(--t-accent);
 }
 .page:not([hidden]) {
-  animation: arrive 0.25s ease-out;
+  animation: arrive 0.38s var(--ease-out);
 }
 @keyframes arrive {
   from {
     opacity: 0;
-    translate: 0 8px;
+    translate: 0 10px;
+    scale: 0.995;
   }
 }
 
@@ -1307,7 +1457,8 @@ output {
   background: color-mix(in srgb, var(--panel-solid) 92%, transparent);
   backdrop-filter: blur(18px);
   box-shadow: 0 18px 50px #0009;
-  animation: arrive 0.12s ease-out;
+  animation: arrive 0.2s var(--ease-out);
+  transform-origin: 0 0;
 }
 #menu:focus-visible {
   outline: none;
@@ -1473,6 +1624,15 @@ output {
 .calm .card:hover,
 .calm .card:focus-within {
   transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page:not([hidden]),
+  #menu,
+  #featured,
+  .card.enter {
+    animation: none;
+  }
 }
 
 @media (max-width: 840px) {

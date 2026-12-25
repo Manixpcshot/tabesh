@@ -240,6 +240,7 @@ static SKYRIM: Typed = Typed {
         named("player", "speed", "player.setav speedmult 200"),
         named("money", "money", "player.additem f 1000"),
         named("money", "carry", "player.modav carryweight 1000"),
+        named("player", "stamina", "player.modav stamina 1000"),
         named("combat", "freeze_ai", "tai"),
         named("player", "spells", "psb"),
         named("combat", "kill_all", "killall"),
@@ -255,6 +256,7 @@ static FALLOUT: Typed = Typed {
         named("player", "noclip", "tcl"),
         named("player", "speed", "player.setav speedmult 200"),
         named("money", "money", "player.additem f 1000"),
+        named("money", "carry", "player.modav carryweight 1000"),
         named("combat", "freeze_ai", "tai"),
         named("combat", "kill_all", "killall"),
         named("world", "all_map", "tmm 1"),
@@ -692,6 +694,7 @@ static WITCHER_3: Typed = Typed {
     entry: STAYS,
     codes: &[
         named("player", "god", "god"),
+        named("player", "health", "healme"),
         named("money", "money", "addmoney(10000)"),
         named("player", "level_up", "levelup"),
     ],
@@ -872,6 +875,68 @@ static DOOM_3: Typed = Typed {
     ],
 };
 
+static CALL_OF_DUTY: Typed = Typed {
+    how: "cod",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("player", "fly", "ufo"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+static CRYSIS: Typed = Typed {
+    how: "crysis",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "i_godmode 1"),
+        named("player", "armor", "g_suitarmorhealthvalue = 9999"),
+        named("combat", "ammo", "i_unlimitedammo 1"),
+        named("combat", "all_weapons", "i_noweaponlimit 1"),
+    ],
+};
+
+/// Ctrl and Space, the console of the Infinity Engine games.
+const CTRL_SPACE: &[u16] = &[0x1D, 0x39];
+
+static INFINITY_ENGINE: Typed = Typed {
+    how: "bg",
+    // Lua is case-sensitive here, so the letters are typed as written.
+    entry: Entry {
+        open: CTRL_SPACE,
+        enter: true,
+        close: CTRL_SPACE,
+        lowercase: false,
+    },
+    codes: &[
+        named("player", "health", "C:HealParty()"),
+        named("money", "money", "C:GiveGold(5000)"),
+        named("player", "experience", "C:SetCurrentXP(5000)"),
+    ],
+};
+
+static WOLFENSTEIN: Typed = Typed {
+    how: "wolf",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "god"),
+        named("player", "noclip", "noclip"),
+        named("player", "notarget", "notarget"),
+        named("combat", "all_weapons", "give all"),
+    ],
+};
+
+static MEDAL_OF_HONOR: Typed = Typed {
+    how: "moh",
+    entry: STAYS,
+    codes: &[
+        named("player", "god", "wuss"),
+        named("player", "noclip", "noclip"),
+    ],
+};
+
 pub static INZOI: Typed = Typed {
     how: "inzoi",
     entry: Entry {
@@ -894,11 +959,14 @@ pub static MINECRAFT_JAVA: Typed = Typed {
     codes: &[
         named("player", "creative", "gamemode creative"),
         named("player", "survival", "gamemode survival"),
+        named("player", "spectator", "gamemode spectator"),
         named("player", "night_vision", "effect give @s night_vision 3600"),
         named("money", "diamonds", "give @s diamond 64"),
         named("world", "day", "time set day"),
+        named("world", "noon", "time set noon"),
         named("world", "night", "time set night"),
         named("world", "clear_sky", "weather clear"),
+        named("world", "rain", "weather rain"),
     ],
 };
 
@@ -936,8 +1004,14 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &BLOODLINES,
     ),
     (
-        "Unreal Tournament 2004",
-        &["unrealtournament2004", "unrealtournament2004editorschoiceedition"],
+        "Unreal Tournament · Unreal Tournament 2004",
+        &[
+            "unrealtournament",
+            "unrealtournamentgameoftheyear",
+            "unrealtournamentgameoftheyearedition",
+            "unrealtournament2004",
+            "unrealtournament2004editorschoiceedition",
+        ],
         &UT_2004,
     ),
     (
@@ -1035,8 +1109,8 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &SIMS_4,
     ),
     (
-        "Age of Empires II: Definitive Edition",
-        &["ageofempiresiidefinitiveedition"],
+        "Age of Empires II: Definitive Edition · Age of Empires IV",
+        &["ageofempiresiidefinitiveedition", "ageofempiresiv", "ageofempiresivanniversaryedition"],
         &AGE_OF_EMPIRES_2,
     ),
     (
@@ -1185,13 +1259,17 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         &MORROWIND,
     ),
     (
-        "Neverwinter Nights: Enhanced Edition",
-        &["neverwinternightsenhancededition"],
+        "Neverwinter Nights: Enhanced Edition · Neverwinter Nights 2",
+        &["neverwinternightsenhancededition", "neverwinternights2", "neverwinternights2complete"],
         &NEVERWINTER,
     ),
     (
-        "STAR WARS: Knights of the Old Republic",
-        &["starwarsknightsoftheoldrepublic"],
+        "STAR WARS: Knights of the Old Republic · Knights of the Old Republic II",
+        &[
+            "starwarsknightsoftheoldrepublic",
+            "starwarsknightsoftheoldrepublicii",
+            "starwarsknightsoftheoldrepubliciithesithlords",
+        ],
         &KOTOR,
     ),
     (
@@ -1203,6 +1281,51 @@ static BY_TITLE: &[(&str, &[&str], &Typed)] = &[
         "DOOM 3 · Quake 4",
         &["doom3", "quake4"],
         &DOOM_3,
+    ),
+    (
+        "Call of Duty · Call of Duty: Modern Warfare · Call of Duty: World at War",
+        &[
+            "callofduty",
+            "callofduty2",
+            "callofduty4modernwarfare",
+            "callofdutymodernwarfare",
+            "callofdutymodernwarfare2",
+            "callofdutymodernwarfare2remastered",
+            "callofdutymodernwarfare3",
+            "callofduty5worldatwar",
+            "callofdutyworldatwar",
+        ],
+        &CALL_OF_DUTY,
+    ),
+    (
+        "Crysis · Crysis Warhead",
+        &["crysis", "crysiswarhead", "crysisremastered"],
+        &CRYSIS,
+    ),
+    (
+        "Baldur's Gate: Enhanced Edition · Icewind Dale: Enhanced Edition · Planescape: Torment Enhanced Edition",
+        &[
+            "baldursgateenhancededition",
+            "baldursgateiienhancededition",
+            "baldursgate2enhancededition",
+            "icewinddaleenhancededition",
+            "planescapetormentenhancededition",
+        ],
+        &INFINITY_ENGINE,
+    ),
+    (
+        "Return to Castle Wolfenstein",
+        &["returntocastlewolfenstein"],
+        &WOLFENSTEIN,
+    ),
+    (
+        "Medal of Honor: Allied Assault",
+        &[
+            "medalofhonoralliedassault",
+            "medalofhonoralliedassaultspearhead",
+            "medalofhonoralliedassaultbreakthrough",
+        ],
+        &MEDAL_OF_HONOR,
     ),
 ];
 
@@ -1251,11 +1374,31 @@ pub fn keystrokes(text: &str) -> Option<Vec<(u16, bool)>> {
                 '-' => Some((0x0C, false)),
                 '_' => Some((0x0C, true)),
                 '\'' => Some((0x28, false)),
+                '"' => Some((0x28, true)),
+                ';' => Some((0x27, false)),
+                ':' => Some((0x27, true)),
+                '[' => Some((0x1A, false)),
+                '{' => Some((0x1A, true)),
+                ']' => Some((0x1B, false)),
+                '}' => Some((0x1B, true)),
+                '\\' => Some((0x2B, false)),
+                '|' => Some((0x2B, true)),
+                '`' => Some((0x29, false)),
+                '~' => Some((0x29, true)),
                 '@' => Some((0x03, true)),
                 '!' => Some((0x02, true)),
+                '#' => Some((0x04, true)),
+                '$' => Some((0x05, true)),
+                '%' => Some((0x06, true)),
+                '^' => Some((0x07, true)),
+                '&' => Some((0x08, true)),
+                '*' => Some((0x09, true)),
                 '(' => Some((0x0A, true)),
                 ')' => Some((0x0B, true)),
                 '=' => Some((0x0D, false)),
+                '+' => Some((0x0D, true)),
+                '<' => Some((0x33, true)),
+                '>' => Some((0x34, true)),
                 '?' => Some((0x35, true)),
                 _ => None,
             }
@@ -1289,6 +1432,13 @@ mod tests {
         assert_eq!(for_title("The Elder Scrolls V: Skyrim Special Edition"), Some(&SKYRIM));
         assert_eq!(for_title("Grand Theft Auto: San Andreas \u{2013} The Definitive Edition"), Some(&SAN_ANDREAS));
         assert_eq!(for_title("Portal\u{2122} 2"), Some(&PORTAL));
+        assert_eq!(for_title("Call of Duty 4: Modern Warfare"), Some(&CALL_OF_DUTY));
+        assert_eq!(for_title("Crysis Warhead"), Some(&CRYSIS));
+        assert_eq!(for_title("Baldur's Gate: Enhanced Edition"), Some(&INFINITY_ENGINE));
+        assert_eq!(for_title("Medal of Honor: Allied Assault"), Some(&MEDAL_OF_HONOR));
+        assert_eq!(for_title("Age of Empires IV"), Some(&AGE_OF_EMPIRES_2));
+        assert_eq!(for_title("Unreal Tournament"), Some(&UT_2004));
+        assert_eq!(for_title("Neverwinter Nights 2: Complete"), Some(&NEVERWINTER));
         assert_eq!(for_title("Portal Knights"), None);
         assert_eq!(for_title("DOOM"), None);
     }
@@ -1310,5 +1460,10 @@ mod tests {
             ])
         );
         assert_eq!(keystrokes("é"), None);
+        // The punctuation of a console command sentence.
+        assert_eq!(
+            keystrokes("C:x();"),
+            Some(vec![(0x2E, true), (0x27, true), (0x2D, false), (0x0A, true), (0x0B, true), (0x27, false)])
+        );
     }
 }

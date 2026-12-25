@@ -94,6 +94,8 @@ pub struct Preferences {
     pub restore_after_game: bool,
     /// Library order: `default`, `name`, `played` or `recent`.
     pub library_sort: String,
+    /// Library filter chip: `all`, `favorites`, `ready`, `running`, `cheats` or `missing`.
+    pub library_filter: String,
     /// Free memory by itself: `off`, `game` (as one starts) or `always`.
     pub ram_auto: String,
     /// Ask for administrator rights as Tabesh starts, so nothing asks later.
@@ -113,6 +115,12 @@ impl Preferences {
         self.zoom = self.zoom.clamp(80, 150);
         self.refresh_ms = self.refresh_ms.clamp(250, 2000);
         self.temp_alert = self.temp_alert.min(110);
+        if !matches!(
+            self.library_filter.as_str(),
+            "all" | "favorites" | "ready" | "running" | "cheats" | "missing"
+        ) {
+            self.library_filter = "all".into();
+        }
     }
 }
 
@@ -143,6 +151,7 @@ impl Default for Preferences {
             start_minimized: false,
             restore_after_game: true,
             library_sort: "default".into(),
+            library_filter: "all".into(),
             ram_auto: "off".into(),
             run_as_admin: true,
             all_games: true,

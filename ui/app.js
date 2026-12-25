@@ -295,6 +295,7 @@ function applyPreferences() {
   }
   for (const card of cards.values()) card.remove();
   cards.clear();
+  featuredKey = "";
 }
 
 // ---------- library ----------
@@ -668,14 +669,140 @@ function libraryOrder(sort) {
     rank[a.status] - rank[b.status];
 }
 
-/** Installed games first, then the rest. */
+const LIBRARY_FILTERS = ["all", "favorites", "ready", "running", "cheats", "missing"];
+
+/** Whether a game passes the chosen library filter chip. */
+function filterMatches(game, filter) {
+  switch (filter) {
+    case "favorites":
+      return game.favorite;
+    case "ready":
+      return game.status !== "not_installed";
+    case "running":
+      return game.status === "running";
+    case "cheats":
+      return game.cheats;
+    case "missing":
+      return game.status === "not_installed";
+    default:
+      return true;
+  }
+}
+
+/** The filter chips; rebuilt only when the language changes. */
+let filtersLanguage;
+function buildLibFilters() {
+  const language = state.snapshot.preferences.language;
+  if (filtersLanguage === language) return;
+  filtersLanguage = language;
+  document.getElementById("libfilters").replaceChildren(
+    ...LIBRARY_FILTERS.map((filter) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "data-filter": filter,
+          onclick: () => savePreferences({ library_filter: filter }),
+        },
+        t(`library.filter.${filter}`),
+      ),
+    ),
+  );
+}
+
+let featuredKey = "";
+
+/** The wide “continue playing” banner over the shelves. */
+function renderFeatured(candidate) {
+  const slot = document.getElementById("featured");
+  const key = candidate ? `${candidate.id}|${candidate.status}|${candidate.cheats}` : "";
+  if (key === featuredKey) return;
+  featuredKey = key;
+  slot.hidden = !candidate;
+  if (!candidate) return;
+  const banner = h(
+    "article",
+    { className: "featured", onclick: () => openGame(candidate.id) },
+    h("div", { className: "f-art" }),
+    h(
+      "div",
+      { className: "f-body" },
+      h("span", { className: "f-kicker" }, t("library.featured")),
+      h("h3", { dir: "auto" }, nameOf(candidate)),
+      h(
+        "p",
+        { className: "f-meta" },
+        [sourceText(candidate), lastPlayed(candidate)].filter(Boolean).join(" · "),
+      ),
+      h(
+        "div",
+        { className: "f-actions" },
+        h(
+          "button",
+          {
+            type: "button",
+            className: "primary",
+            disabled: candidate.status !== "ready",
+            onclick: (event) => {
+              event.stopPropagation();
+              launch(candidate.id);
+            },
+          },
+          candidate.status === "running" ? t("game.running") : `▶ ${t("game.play")}`,
+        ),
+        candidate.cheats
+          ? h(
+              "button",
+              {
+                type: "button",
+                onclick: (event) => {
+                  event.stopPropagation();
+                  openGame(candidate.id, "cheats");
+                },
+              },
+              `★ ${t("card.cheats")}`,
+            )
+          : null,
+      ),
+    ),
+  );
+  dress(banner, candidate);
+  slot.replaceChildren(banner);
+}
+
+/** What the wide banner offers: what is running, else the last thing played. */
+function featuredCandidate(shown) {
+  const pool = shown.filter((game) => game.status !== "not_installed");
+  return (
+    pool.find((game) => game.status === "running") ??
+    pool
+      .filter((game) => game.played.last)
+      .sort(
+        (a, b) =>
+          (b.played.last ?? "").localeCompare(a.played.last ?? "") ||
+          b.played.seconds - a.played.seconds,
+      )[0] ??
+    [...pool].sort((a, b) => b.played.seconds - a.played.seconds)[0] ??
+    null
+  );
+}
+
+/** Steam-style shelves: playing, pinned and recently played get their own. */
 function renderLibrary() {
   const { games } = state.snapshot;
   if (games.some((game) => game.status === null)) return;
   document.querySelector(".loading").hidden = true;
-  const sorted = [...games].sort(libraryOrder(state.snapshot.preferences.library_sort));
-  document.getElementById("sort").value = state.snapshot.preferences.library_sort;
+  const preferences = state.snapshot.preferences;
+  const sorted = [...games].sort(libraryOrder(preferences.library_sort));
+  document.getElementById("sort").value = preferences.library_sort;
   document.querySelector(".libbar").hidden = false;
+  buildLibFilters();
+  const filter = LIBRARY_FILTERS.includes(preferences.library_filter)
+    ? preferences.library_filter
+    : "all";
+  for (const button of document.querySelectorAll("#libfilters button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.filter === filter));
+  }
 
   // Games can leave the library.
   for (const [id, card] of cards) {
@@ -685,21 +812,55 @@ function renderLibrary() {
   }
   const wanted = document.getElementById("search").value.trim().toLocaleLowerCase();
   const matches = (game) =>
-    [nameOf(game), game.title].some((name) => name.toLocaleLowerCase().includes(wanted));
+    [nameOf(game), game.title, game.source ?? ""].some((name) =>
+      name.toLocaleLowerCase().includes(wanted),
+    );
   const shown = sorted.filter(matches);
+  const shelfMode = filter === "all" && !wanted;
   for (const game of sorted) if (!matches(game)) cards.get(game.id)?.remove();
   document.querySelector(".no-match").hidden = shown.length > 0;
 
-  for (const group of ["installed", "missing"]) {
-    const section = document.querySelector(`[data-group="${group}"]`);
+  renderFeatured(shelfMode ? featuredCandidate(shown) : null);
+
+  const groups = { running: [], pinned: [], recent: [], installed: [], missing: [] };
+  if (shelfMode) {
+    for (const game of shown) {
+      if (game.status === "running") groups.running.push(game);
+      else if (game.status === "not_installed") groups.missing.push(game);
+      else if (game.favorite) groups.pinned.push(game);
+      else if (game.played.seconds > 0) groups.recent.push(game);
+      else groups.installed.push(game);
+    }
+    groups.recent.sort(
+      (a, b) =>
+        (b.played.last ?? "").localeCompare(a.played.last ?? "") ||
+        b.played.seconds - a.played.seconds,
+    );
+  } else {
+    for (const game of shown.filter((game) => filterMatches(game, filter))) {
+      groups[game.status === "not_installed" ? "missing" : "installed"].push(game);
+    }
+  }
+
+  // Cards a filter kept out leave whichever shelf they were on.
+  const placed = new Set(Object.values(groups).flat().map((game) => game.id));
+  for (const [id, card] of cards) if (!placed.has(id)) card.remove();
+
+  for (const [name, members] of Object.entries(groups)) {
+    const section = document.querySelector(`[data-group="${name}"]`);
     const grid = section.querySelector(".grid");
-    const members = shown.filter((g) => (g.status !== "not_installed") === (group === "installed"));
     section.hidden = members.length === 0;
     section.querySelector("small").textContent = members.length;
-    // Groups share a row in a wide window, in proportion to their cards.
-    section.style.setProperty("--n", members.length);
     members.forEach((game, index) => {
-      if (!cards.has(game.id)) cards.set(game.id, createCard(game));
+      if (!cards.has(game.id)) {
+        const card = createCard(game);
+        cards.set(game.id, card);
+        // A short rise the first time a card appears; the class is taken
+        // away afterwards, so polls and filter changes stay still.
+        card.style.setProperty("--i", Math.min(index, 12));
+        card.classList.add("enter");
+        setTimeout(() => card.classList.remove("enter"), 1400);
+      }
       const card = cards.get(game.id);
       // Only move cards that are out of place, to keep keyboard focus.
       if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] ?? null);
